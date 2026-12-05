@@ -1,5 +1,5 @@
-import { Transaction } from '../types';
-import { TrendMonth } from './projectionMath';
+import type { Transaction } from '../types';
+import type { TrendMonth } from './projectionMath';
 
 /**
  * The arithmetic behind the Analytics screen.
@@ -173,7 +173,18 @@ export function spendingHeatmap(
 /* Category composition                                                */
 /* ------------------------------------------------------------------ */
 
+/** The tail bucket's id. Category ids all start with "cat:", so none can equal it. */
+export const REST_SLICE_ID = '__rest__';
+
 export interface CategorySlice {
+  /**
+   * Unique within one composition and stable across data changes: "cat:<name>"
+   * for a category, REST_SLICE_ID for the tail. React keys, hover and the
+   * centre label use this, never the label (a user's own category may be
+   * called "Other") or a position.
+   */
+  id: string;
+  /** What to show. */
   category: string;
   total: number;
   count: number;
@@ -181,6 +192,8 @@ export interface CategorySlice {
   share: number;
   /** True for the synthesised tail bucket. */
   isOther: boolean;
+  /** The tail bucket only: the categories in it, largest first. */
+  members?: string[];
 }
 
 /**
@@ -189,13 +202,23 @@ export interface CategorySlice {
  * Capped at `limit` real slices because the visual is an area comparison: past
  * eight or so, the slices are too small to compare and each one needs its own
  * colour, which is exactly the point at which a categorical palette stops being
- * distinguishable. The remainder folds into "Other" rather than being dropped —
- * a breakdown whose parts do not sum to the total is not a breakdown.
+ * distinguishable. The remainder folds into a tail bucket rather than being
+ * dropped — a breakdown whose parts do not sum to the total is not a breakdown.
+ *
+ * `otherLabel` names expenses with no category (blank), which count as one
+ * category under that name. `restLabel` names the tail bucket, `numbered`
+ * asking for the form with the count in it ("Other categories (3)"), used
+ * when a category already reads like the plain one: the bucket's label never
+ * matches a category's name, ignoring case, so a category called "Other" or
+ * "Other categories" stays a row of its own that reads differently. Amounts
+ * are rounded per slice and the tail takes what is left, so they always add
+ * up to `total`.
  */
 export function categoryComposition(
   transactions: Transaction[],
   limit = 7,
   otherLabel = 'Other',
+  restLabel: (count: number, numbered: boolean) => string = (count, numbered) => (numbered ? `${otherLabel} (${count})` : otherLabel),
 ): { slices: CategorySlice[]; total: number } {
   const byCategory = new Map<string, { total: number; count: number }>();
 
@@ -219,6 +242,7 @@ export function categoryComposition(
   const tail = ranked.slice(limit);
 
   const slices: CategorySlice[] = head.map((row) => ({
+    id: `cat:${row.category}`,
     category: row.category,
     total: round2(row.total),
     count: row.count,
@@ -227,13 +251,21 @@ export function categoryComposition(
   }));
 
   if (tail.length) {
-    const tailTotal = tail.reduce((sum, row) => sum + row.total, 0);
+    /* What the rounded head leaves of the total, so the rows add up to it to the cent. */
+    const tailTotal = round2(total - slices.reduce((sum, slice) => sum + slice.total, 0));
+    const taken = new Set(ranked.map((row) => row.category.toLocaleLowerCase()));
+    let label = restLabel(tail.length, false);
+    if (taken.has(label.toLocaleLowerCase())) label = restLabel(tail.length, true);
+    /* A category named like both forms: add the count again until nothing reads the same. */
+    while (taken.has(label.toLocaleLowerCase())) label = `${label} (${tail.length})`;
     slices.push({
-      category: otherLabel,
-      total: round2(tailTotal),
+      id: REST_SLICE_ID,
+      category: label,
+      total: tailTotal,
       count: tail.reduce((sum, row) => sum + row.count, 0),
       share: round2((tailTotal / total) * 100),
       isOther: true,
+      members: tail.map((row) => row.category),
     });
   }
 

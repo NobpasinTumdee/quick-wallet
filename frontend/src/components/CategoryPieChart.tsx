@@ -61,14 +61,20 @@ export function CategoryPieChart({
   rangeLabel: string;
 }) {
   const { t } = useTranslation();
-  const [hovered, setHovered] = useState<number | null>(null);
+  /* A slice id, not a position: the legend and the ring are not the same
+     length (an empty slice has no arc), and a position from the last data
+     would point at a different category in the next. */
+  const [hovered, setHovered] = useState<string | null>(null);
 
-  /* The same label the treemap passes, so the two charts on this screen do not
-     disagree about what the tail bucket is called. */
+  /* The same labels the treemap passes, so the two charts on this screen do
+     not disagree about what the tail bucket is called. */
   const otherLabel = t('analytics.categoriesOther');
   const { slices, total } = useMemo(
-    () => categoryComposition(transactions, 7, otherLabel),
-    [transactions, otherLabel],
+    () =>
+      categoryComposition(transactions, 7, otherLabel, (count, numbered) =>
+        numbered ? t('analytics.categoriesRestNumbered', { count }) : t('analytics.categoriesRest'),
+      ),
+    [transactions, otherLabel, t],
   );
 
   const arcs = useMemo(
@@ -95,7 +101,9 @@ export function CategoryPieChart({
     );
   }
 
-  const active = hovered === null ? null : (slices[hovered] ?? null);
+  /* Null once the hovered slice is gone (another month): nothing stays lit or dimmed. */
+  const active = hovered === null ? null : (slices.find((slice) => slice.id === hovered) ?? null);
+  const activeId = active?.id ?? null;
 
   /* Rank → alpha. The largest slice takes the accent at full strength and the
      ramp never falls below 0.28, past which a slice stops reading as filled at
@@ -112,21 +120,24 @@ export function CategoryPieChart({
           role="img"
           aria-label={t('pie.ariaLabel', { count: slices.length, amount: money(total) })}
         >
-          {arcs.map((arc, index) => (
-            <path
-              key={slices[index].category}
-              className={cx(
-                'pie-slice',
-                slices[index].isOther && 'is-other',
-                hovered !== null && hovered !== index && 'is-dimmed',
-                hovered === index && 'is-active',
-              )}
-              d={arc.path}
-              style={{ '--pie-weight': weightOf(index) } as React.CSSProperties}
-              onMouseEnter={() => setHovered(index)}
-              onMouseLeave={() => setHovered(null)}
-            />
-          ))}
+          {arcs.map((arc) => {
+            const slice = slices[arc.index];
+            return (
+              <path
+                key={slice.id}
+                className={cx(
+                  'pie-slice',
+                  slice.isOther && 'is-other',
+                  activeId !== null && activeId !== slice.id && 'is-dimmed',
+                  activeId === slice.id && 'is-active',
+                )}
+                d={arc.path}
+                style={{ '--pie-weight': weightOf(arc.index) } as React.CSSProperties}
+                onMouseEnter={() => setHovered(slice.id)}
+                onMouseLeave={() => setHovered(null)}
+              />
+            );
+          })}
         </svg>
 
         {/* The hole. Shows the hovered slice when there is one and the total
@@ -153,18 +164,20 @@ export function CategoryPieChart({
           either it or the ring highlights both. */}
       <ul className="pie-legend">
         {slices.map((slice, index) => (
-          <li key={slice.category}>
+          <li key={slice.id}>
             <button
               type="button"
               className={cx(
                 'pie-legend-item',
-                hovered !== null && hovered !== index && 'is-dimmed',
-                hovered === index && 'is-active',
+                activeId !== null && activeId !== slice.id && 'is-dimmed',
+                activeId === slice.id && 'is-active',
               )}
+              /* The tail bucket says what is in it. */
+              title={slice.members?.join(', ')}
               style={{ '--pie-weight': weightOf(index) } as React.CSSProperties}
-              onMouseEnter={() => setHovered(index)}
+              onMouseEnter={() => setHovered(slice.id)}
               onMouseLeave={() => setHovered(null)}
-              onFocus={() => setHovered(index)}
+              onFocus={() => setHovered(slice.id)}
               onBlur={() => setHovered(null)}
             >
               <span className="pie-legend-swatch" aria-hidden="true" />

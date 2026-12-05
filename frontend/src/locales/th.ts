@@ -1395,6 +1395,8 @@ export const th: TranslationSchema = {
     categoriesTitle: 'แยกตามหมวดหมู่',
     categoriesSubtitle: 'เงินออกไปทางไหน เรียงตามขนาด',
     categoriesOther: 'อื่น ๆ',
+    categoriesRest: 'หมวดอื่นๆ',
+    categoriesRestNumbered: 'หมวดอื่นๆ ({{count}})',
 
     merchantsTitle: 'ร้านค้าที่จ่ายบ่อยที่สุด',
     merchantsSubtitle: 'เงินไหลไปที่ไหนบ่อยที่สุด',

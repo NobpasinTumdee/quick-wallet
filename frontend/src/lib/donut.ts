@@ -14,6 +14,8 @@ export interface Arc {
   centroid: { x: number; y: number };
   startAngle: number;
   endAngle: number;
+  /** The value this arc draws. Zero values get no arc, so arcs and values do not line up by position. */
+  index: number;
 }
 
 export interface DonutOptions {
@@ -123,7 +125,7 @@ export function donutArcs(values: number[], options: DonutOptions): Arc[] {
   const arcs: Arc[] = [];
   let cursor = start;
 
-  for (const value of values) {
+  for (const [index, value] of values.entries()) {
     const sweep = (Math.max(0, value) / total) * 360;
     const from = cursor;
     const to = cursor + sweep;
@@ -143,6 +145,7 @@ export function donutArcs(values: number[], options: DonutOptions): Arc[] {
       centroid: pointOnCircle(cx, cy, (outerRadius + innerRadius) / 2, (from + to) / 2),
       startAngle: from,
       endAngle: to,
+      index,
     });
   }
 

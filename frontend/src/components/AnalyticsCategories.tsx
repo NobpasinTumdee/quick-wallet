@@ -131,7 +131,9 @@ export function AnalyticsCategories({
   fill?: boolean;
 }) {
   const { t } = useTranslation();
-  const { slices } = categoryComposition(transactions, 7, t('analytics.categoriesOther'));
+  const { slices } = categoryComposition(transactions, 7, t('analytics.categoriesOther'), (count, numbered) =>
+    numbered ? t('analytics.categoriesRestNumbered', { count }) : t('analytics.categoriesRest'),
+  );
   const { rootRef, height: fitHeight } = useFillHeight(fill, '.recharts-responsive-container', 160, slices.length);
 
   if (!slices.length) return null;

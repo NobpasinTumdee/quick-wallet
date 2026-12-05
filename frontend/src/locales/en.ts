@@ -1435,6 +1435,10 @@ export const en = {
     categoriesTitle: 'Category breakdown',
     categoriesSubtitle: 'Where it goes, by size',
     categoriesOther: 'Other',
+    /* The charts' tail bucket. Never the same text as a category: people have one called "Other". */
+    categoriesRest: 'Other categories',
+    /* Only when the user has a category already called "Other categories". */
+    categoriesRestNumbered: 'Other categories ({{count}})',
 
     merchantsTitle: 'Top payees',
     merchantsSubtitle: 'Where the money goes most often',
