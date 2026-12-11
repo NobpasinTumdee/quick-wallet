@@ -192,18 +192,20 @@ export function formatFieldInput(kind: WalletFieldKind, raw: string, network?: s
 
 /**
  * What goes on the clipboard: card and account numbers as bare digits (what
- * banking apps accept on paste), a phone number as digits keeping a leading
- * "+", everything else exactly as stored.
+ * banking apps accept on paste; a leading "+" is kept on account and phone
+ * numbers), everything else exactly as stored.
  */
 export function copyValue(field: Pick<WalletField, 'kind' | 'value'>): string {
   const value = field.value.trim();
   switch (field.kind) {
     case 'cardNumber':
-    case 'account':
     case 'cvv': {
       const d = digitsOnly(value);
       return d || value;
     }
+    /* An account / PromptPay id may be a phone number written "+66 …":
+       keep the "+" there too, or the country code reads as part of it. */
+    case 'account':
     case 'phone': {
       const d = digitsOnly(value);
       if (!d) return value;

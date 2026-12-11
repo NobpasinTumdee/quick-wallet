@@ -49,6 +49,7 @@ test('cleanFields trims, drops empty rows and validates like the server', () => 
 test('copy values: digits for card and account numbers, + kept on phones, text as is', () => {
   assert.equal(wf.copyValue({ kind: 'cardNumber', value: '4111 1111 1111 1111' }), '4111111111111111');
   assert.equal(wf.copyValue({ kind: 'account', value: '123-4-56789-0' }), '1234567890');
+  assert.equal(wf.copyValue({ kind: 'account', value: '+66 81-234-5678' }), '+66812345678', 'PromptPay as +66 keeps the +');
   assert.equal(wf.copyValue({ kind: 'phone', value: '+66 81-234-5678' }), '+66812345678');
   assert.equal(wf.copyValue({ kind: 'phone', value: '081 234 5678' }), '0812345678');
   assert.equal(wf.copyValue({ kind: 'text', value: '=1+1' }), '=1+1');
