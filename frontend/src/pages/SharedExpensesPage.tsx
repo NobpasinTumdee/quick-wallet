@@ -13,7 +13,7 @@
  * only thing anyone comes here to do.
  */
 
-import { Check, HandCoins, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Ban, Check, HandCoins, Pencil, Plus, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -36,10 +36,35 @@ import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
 import { BillSplit } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useConfirm } from '../hooks/useConfirm';
-import { ExtraIncomeInput } from '../hooks/useBillSplitter';
-import { extraCategory, extraNote, extraRef, splitReceived } from '../lib/splitOverpay';
+import { extraCategory, extraRef } from '../lib/splitOverpay';
+import { ShareStatus, billTotals, planPayment, shareState } from '../lib/splitShares';
 import { Transaction } from '../types';
 import { SharedSkeleton } from '../components/skeleton/pageSkeletons';
+
+/** A share's status as a badge: text, never colour alone. */
+const STATUS_LABEL = {
+  unpaid: 'split.statusUnpaid',
+  partial: 'split.statusPartial',
+  paid: 'split.statusPaid',
+  writtenOff: 'split.statusWrittenOff',
+  partialWrittenOff: 'split.statusPartialWrittenOff',
+} as const satisfies Record<ShareStatus, string>;
+const STATUS_TONE: Record<ShareStatus, 'neutral' | 'positive' | 'warning' | 'accent'> = {
+  unpaid: 'neutral',
+  partial: 'warning',
+  paid: 'positive',
+  writtenOff: 'neutral',
+  partialWrittenOff: 'accent',
+};
+
+/** Idempotency key for one payment (see billSplits.recordPayment). */
+function newClientId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
 
 export function SharedExpensesPage() {
   const { t } = useTranslation();
@@ -88,82 +113,65 @@ export function SharedExpensesPage() {
   }
 
   /** The share waiting on a "which wallet?" answer. */
-  const [settling, setSettling] = useState<{ bill: BillSplit; index: number } | null>(null);
+  /* `clientId` is made when the dialog opens and reused if Confirm is pressed
+     again after an error, so a payment the server already took is never
+     written twice. */
+  const [settling, setSettling] = useState<{ bill: BillSplit; index: number; clientId: string } | null>(null);
+  const openSettle = (bill: BillSplit, index: number) => setSettling({ bill, index, clientId: newClientId() });
 
-  /**
-   * Books money received above a share as one income row. On failure the
-   * repayment stays saved and the toast offers "Try again", which looks for
-   * the row first so it can never be created twice.
-   */
-  async function saveExtra(input: ExtraIncomeInput, retry: boolean, repaid: string) {
-    try {
-      await splitter.recordExtra(input, { checkFirst: retry });
-      if (retry) toast.success(t('split.extraRecorded', { extra: money(input.amount) }));
-      return true;
-    } catch {
-      toast.error(
-        t('split.extraFailed', { amount: repaid, extra: money(input.amount) }),
-        t('split.extraFailedTitle'),
-        { duration: 20000, action: { label: t('split.tryAgain'), onClick: () => void saveExtra(input, true, repaid) } },
-      );
-      return false;
-    }
-  }
-
-  async function pay(bill: BillSplit, index: number, receivingWalletId: string, date: string, received: number) {
+  async function pay(
+    bill: BillSplit,
+    index: number,
+    clientId: string,
+    receivingWalletId: string,
+    date: string,
+    received: number,
+    writeOffRest: boolean,
+  ) {
     const share = bill.splits[index];
-    const outcome = splitReceived(share.amount, received);
+    const plan = planPayment(share, received);
     // Keyed per share, not per page: two people on the same bill can be marked
     // off in sequence without the second button going dead while the first
     // settles.
     setBusyShare(`${bill.id}:${index}`);
     setActionError(null);
     try {
-      const result = await splitter.markPaid(bill, index, receivingWalletId, date);
+      /* One call: the repayment, and the extra row when more than was owed
+         arrived, land together on the server. */
+      const result = await splitter.recordPayment(bill, index, {
+        amount: plan.applied + plan.extra,
+        receivingWalletId,
+        date,
+        clientId,
+        extraCategory: extraCategory(settings.categories),
+        extraNote: t('split.extraNote', { name: share.personName, bill: bill.title }),
+      });
       setSettling(null);
-      const wallet = payableFrom.find((w) => w.id === receivingWalletId);
-
-      /* Only after the repayment is saved, and only once: an "already paid"
-         answer means another tab settled it, extra and all. */
-      const repaymentTx = result.transaction;
-      let extraSaved = false;
-      if (!result.alreadyPaid && outcome.extra > 0 && repaymentTx) {
-        const ref = extraRef(repaymentTx.id);
-        extraSaved = await saveExtra(
-          {
-            walletId: repaymentTx.walletId || receivingWalletId,
-            amount: outcome.extra,
-            date: repaymentTx.date || date,
-            category: extraCategory(settings.categories),
-            note: extraNote(t('split.extraNote', { name: share.personName, bill: bill.title }), ref),
-            ref,
-          },
-          false,
-          money(share.amount),
-        );
-      }
+      const wallet = payableFrom.find((w) => w.id === receivingWalletId)?.name ?? '';
+      const after = result.billSplit.splits[index];
 
       if (result.alreadyPaid) {
         toast.success(t('split.alreadyPaid', { name: share.personName }), t('split.paidToastTitle'));
-      } else if (extraSaved) {
+        return;
+      }
+      if (writeOffRest && after && !shareState(after).settled) {
+        await splitter.writeOff(result.billSplit, index);
         toast.success(
-          t('split.paidWithExtraToast', {
-            name: share.personName,
-            amount: money(share.amount),
-            extra: money(outcome.extra),
-            wallet: wallet?.name ?? '',
-          }),
+          t('split.paidAndWrittenOffToast', { name: share.personName, amount: money(plan.applied), left: money(plan.leftAfter) }),
           t('split.paidToastTitle'),
         );
-      } else if (outcome.extra <= 0) {
+      } else if (plan.extra > 0) {
         toast.success(
-          t('split.paidToast', {
-            name: share.personName,
-            amount: money(share.amount),
-            wallet: wallet?.name ?? '',
-          }),
+          t('split.paidWithExtraToast', { name: share.personName, amount: money(plan.applied), extra: money(plan.extra), wallet }),
           t('split.paidToastTitle'),
         );
+      } else if (plan.partial) {
+        toast.success(
+          t('split.partialToast', { name: share.personName, amount: money(plan.applied), left: money(plan.leftAfter), wallet }),
+          t('split.paidToastTitle'),
+        );
+      } else {
+        toast.success(t('split.paidToast', { name: share.personName, amount: money(plan.applied), wallet }), t('split.paidToastTitle'));
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : t('split.recordFailed'));
@@ -172,24 +180,44 @@ export function SharedExpensesPage() {
     }
   }
 
-  async function undo(bill: BillSplit, index: number) {
+  /** Undoes the latest payment; offers to delete its extra-income row too. */
+  async function undoPayment(bill: BillSplit, index: number) {
     setBusyShare(`${bill.id}:${index}`);
     setActionError(null);
-    /* Read before the undo clears it: the extra (if any) carries this ref. */
-    const ref = extraRef(bill.splits[index]?.repaymentTxId ?? '');
+    /* Read before the undo clears it: an extra written by the older flow is
+       found by this ref; one written by the server is named in the reply. */
+    const ref = extraRef(shareState(bill.splits[index]).payments.slice(-1)[0]?.txId ?? '');
+    /* Looked up alongside the undo rather than after it: the extra row is
+       untouched by the undo, and three round trips in a row kept the
+       "delete the extra too?" question waiting ~10 seconds. Best effort: a
+       failed lookup leaves the extra in Activity, never breaks the undo. */
+    const lookup = ref ? splitter.findExtra(ref).catch(() => null) : Promise.resolve(null);
     try {
-      await splitter.markUnpaid(bill, index);
-      if (ref) {
-        // Best effort: a failed lookup leaves the extra in Activity, never breaks the undo.
-        const extra = await splitter.findExtra(ref).catch(() => null);
-        if (extra) confirmExtra.ask(extra);
-      }
+      const result = await splitter.undoPayment(bill, index);
+      const extra = await lookup;
+      if (extra && (!result.extraTxId || extra.id === result.extraTxId)) confirmExtra.ask(extra);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : t('split.recordFailed'));
     } finally {
       setBusyShare(null);
     }
   }
+
+  async function undoWriteOff(bill: BillSplit, index: number) {
+    setBusyShare(`${bill.id}:${index}`);
+    setActionError(null);
+    try {
+      await splitter.undoWriteOff(bill, index);
+      toast.success(t('split.writeOffUndoneToast', { name: bill.splits[index]?.personName ?? '' }));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : t('split.recordFailed'));
+    } finally {
+      setBusyShare(null);
+    }
+  }
+
+  /** "Won't pay": asked first, because it closes the share. */
+  const confirmWriteOff = useConfirm<{ bill: BillSplit; index: number }>();
 
   const confirmDelete = useConfirm<BillSplit>();
   /** After undoing a repayment that had an extra: offer to delete it too. */
@@ -215,6 +243,7 @@ export function SharedExpensesPage() {
     /* Defensive, not decorative: one malformed row in the cache used to take
        the entire page down rather than just itself. */
     const shares = bill.splits ?? [];
+    const totals = billTotals(shares);
 
     return (
       <article key={bill.id} className={cx('split-card', isSettled && 'is-settled')}>
@@ -268,41 +297,119 @@ export function SharedExpensesPage() {
           </span>
         </div>
 
+        {/* Collected / written off / still owed, once anything has moved. */}
+        {(totals.collected > 0 || totals.writtenOff > 0) && (
+          <dl className="split-summary">
+            <div>
+              <dt>{t('split.collected')}</dt>
+              <dd className="text-positive">{money(totals.collected)}</dd>
+            </div>
+            {totals.writtenOff > 0 && (
+              <div>
+                <dt>{t('split.writtenOffLabel')}</dt>
+                <dd>{money(totals.writtenOff)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>{t('split.stillOwed')}</dt>
+              <dd className={cx(totals.outstanding > 0 && 'text-negative')}>{money(totals.outstanding)}</dd>
+            </div>
+          </dl>
+        )}
+
         <ul className="split-people">
           {shares.map((share, index) => {
             const key = `${bill.id}:${index}`;
             const busy = busyShare === key;
+            const state = shareState(share);
+            const name = share.personName;
             return (
-              <li key={key} className={cx('split-person', share.isPaid && 'is-paid')}>
+              <li key={key} className={cx('split-person', `is-${state.status}`, state.fullyPaid && 'is-paid')}>
                 <span className="split-person-mark" aria-hidden="true">
-                  {share.isPaid ? <Icon icon={Check} size="sm" /> : share.personName.charAt(0)}
+                  {state.fullyPaid ? (
+                    <Icon icon={Check} size="sm" />
+                  ) : state.settled ? (
+                    <Icon icon={Ban} size="sm" />
+                  ) : (
+                    name.charAt(0)
+                  )}
                 </span>
-                <span className="split-person-name truncate">{share.personName}</span>
+                <span className="split-person-main">
+                  <span className="split-person-name truncate">{name}</span>
+                  <span className="split-person-status">
+                    <Badge tone={STATUS_TONE[state.status]}>{t(STATUS_LABEL[state.status])}</Badge>
+                    {state.status === 'partial' && (
+                      <span className="split-person-detail">
+                        {t('split.paidOfLeft', { paid: money(state.paid), amount: money(state.amount), left: money(state.remaining) })}
+                      </span>
+                    )}
+                    {(state.status === 'partialWrittenOff' || state.status === 'writtenOff') && (
+                      <span className="split-person-detail">
+                        {state.paid > 0
+                          ? t('split.paidOfWrittenOff', { paid: money(state.paid), amount: money(state.amount), off: money(state.writtenOff) })
+                          : t('split.writtenOffOf', { off: money(state.writtenOff) })}
+                      </span>
+                    )}
+                  </span>
+                </span>
                 <span className="split-person-amount">
-                  {share.isPaid ? t('split.paid') : t('split.owesAmount', { amount: money(share.amount) })}
+                  {state.fullyPaid
+                    ? t('split.paid')
+                    : state.settled
+                      ? state.paid > 0
+                        ? money(state.paid)
+                        : '—'
+                      : t('split.owesAmount', { amount: money(state.remaining) })}
                 </span>
-                {share.isPaid ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    loading={busy}
-                    title={t('split.undoFor', { name: share.personName })}
-                    aria-label={t('split.undoFor', { name: share.personName })}
-                    onClick={() => void undo(bill, index)}
-                  >
-                    <Icon icon={RotateCcw} size="sm" />
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={busy}
-                    aria-label={t('split.markPaidFor', { name: share.personName })}
-                    onClick={() => setSettling({ bill, index })}
-                  >
-                    {t('split.markPaid')}
-                  </Button>
-                )}
+                <span className="split-person-actions">
+                  {state.writtenOff > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={busy}
+                      title={t('split.undoWriteOffFor', { name })}
+                      aria-label={t('split.undoWriteOffFor', { name })}
+                      onClick={() => void undoWriteOff(bill, index)}
+                    >
+                      <Icon icon={Undo2} size="sm" />
+                    </Button>
+                  ) : state.payments.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={busy}
+                      title={t(state.payments.length > 1 || !state.fullyPaid ? 'split.undoLastPaymentFor' : 'split.undoFor', { name })}
+                      aria-label={t(state.payments.length > 1 || !state.fullyPaid ? 'split.undoLastPaymentFor' : 'split.undoFor', { name })}
+                      onClick={() => void undoPayment(bill, index)}
+                    >
+                      <Icon icon={RotateCcw} size="sm" />
+                    </Button>
+                  ) : null}
+                  {!state.settled && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        title={t('split.writeOffFor', { name, amount: money(state.remaining) })}
+                        aria-label={t('split.writeOffFor', { name, amount: money(state.remaining) })}
+                        onClick={() => confirmWriteOff.ask({ bill, index })}
+                      >
+                        <Icon icon={Ban} size="sm" />
+                        <span className="split-action-label">{t('split.writeOff')}</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={busy}
+                        aria-label={t(state.paid > 0 ? 'split.addPaymentFor' : 'split.markPaidFor', { name })}
+                        onClick={() => openSettle(bill, index)}
+                      >
+                        {t(state.paid > 0 ? 'split.addPayment' : 'split.markPaid')}
+                      </Button>
+                    </>
+                  )}
+                </span>
               </li>
             );
           })}
@@ -315,7 +422,10 @@ export function SharedExpensesPage() {
               there is an income row pinned to the amount it was repaid
               against, and rewriting that share would orphan it — the server
               refuses, so the button goes rather than failing on press. */}
-          {bill.splits.every((share) => !share.isPaid) && (
+          {shares.every((share) => {
+            const state = shareState(share);
+            return state.paid === 0 && state.writtenOff === 0;
+          }) && (
             <Button
               size="sm"
               variant="ghost"
@@ -443,8 +553,10 @@ export function SharedExpensesPage() {
         wallets={payableFrom}
         busy={busyShare !== null}
         error={actionError}
-        onConfirm={(receivingWalletId, date, received) => {
-          if (settling) void pay(settling.bill, settling.index, receivingWalletId, date, received);
+        onConfirm={(receivingWalletId, date, received, writeOffRest) => {
+          if (settling) {
+            void pay(settling.bill, settling.index, settling.clientId, receivingWalletId, date, received, writeOffRest);
+          }
         }}
         onCancel={() => {
           setSettling(null);
@@ -465,6 +577,36 @@ export function SharedExpensesPage() {
         }}
         onSubmit={createBill}
       />
+      <ConfirmDialog
+        open={confirmWriteOff.open}
+        busy={confirmWriteOff.busy}
+        title={t('split.writeOffTitle')}
+        body={(() => {
+          const subject = confirmWriteOff.subject;
+          const share = subject ? subject.bill.splits[subject.index] : null;
+          if (!subject || !share) return null;
+          const state = shareState(share);
+          return (
+            <>
+              <strong className="confirm-subject">
+                {share.personName} · {subject.bill.title}
+              </strong>
+              {t('split.writeOffBody', { amount: money(state.remaining), name: share.personName })}
+            </>
+          );
+        })()}
+        confirmLabel={t('split.writeOffConfirm')}
+        onConfirm={() =>
+          void confirmWriteOff.run(async ({ bill, index }) => {
+            const name = bill.splits[index]?.personName ?? '';
+            const amount = money(shareState(bill.splits[index]).remaining);
+            await splitter.writeOff(bill, index);
+            toast.success(t('split.writtenOffToast', { name, amount }));
+          })
+        }
+        onClose={confirmWriteOff.cancel}
+      />
+
       <ConfirmDialog
         open={confirmExtra.open}
         busy={confirmExtra.busy}

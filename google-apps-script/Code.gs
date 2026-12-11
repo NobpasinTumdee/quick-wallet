@@ -266,7 +266,8 @@ var SHEETS = {
          screen and the bill still has to know where the money came from. */
       { key: 'walletId', header: 'Wallet ID', type: 'string' },
       { key: 'note', header: 'Note', type: 'string' },
-      /* [{ personName, amount, isPaid, repaymentTxId }] — see parseSplits_. */
+      /* [{ personName, amount, isPaid, repaymentTxId, payments?, writtenOff? }]
+         — see parseSplits_ and shareState_. */
       { key: 'splitsJSON', header: 'Splits (JSON)', type: 'jsonlist' },
       /* 'open' | 'settled'. Derived on every write from the shares themselves,
          never set by the client: a status that can disagree with the rows it
@@ -751,6 +752,10 @@ function dispatch_(action, method, query, body, token) {
     'billSplits.delete': function () { return billSplitsDelete_(requireAuth_(token), query); },
     'billSplits.markPaid': function () { return billSplitsMarkPaid_(requireAuth_(token), query, body); },
     'billSplits.markUnpaid': function () { return billSplitsMarkUnpaid_(requireAuth_(token), query, body); },
+    'billSplits.recordPayment': function () { return billSplitsRecordPayment_(requireAuth_(token), query, body); },
+    'billSplits.undoPayment': function () { return billSplitsUndoPayment_(requireAuth_(token), query, body); },
+    'billSplits.writeOff': function () { return billSplitsWriteOff_(requireAuth_(token), query, body); },
+    'billSplits.undoWriteOff': function () { return billSplitsUndoWriteOff_(requireAuth_(token), query, body); },
 
     'goals.list': function () { return goalsList_(requireAuth_(token)); },
     'goals.create': function () { return goalsCreate_(requireAuth_(token), body); },
@@ -4812,6 +4817,122 @@ var BILL_SPLIT_STATUSES = ['open', 'settled'];
 /** Money comparisons need a tolerance; two decimal places is as fine as it gets. */
 var SPLIT_EPSILON = 0.005;
 
+/* ---------------------------------------------------------------------------
+ * PARTIAL PAYMENTS AND WRITE-OFFS — inside Splits (JSON), no new column
+ * ---------------------------------------------------------------------------
+ * A share may carry two optional keys:
+ *   payments    [{ txId, amount, date, clientId?, extraTxId? }], one income
+ *               row each, oldest first
+ *   writtenOff  the remainder the user stopped expecting. No transaction:
+ *               the whole bill already left the wallet as an expense, so the
+ *               payer's spending is already right.
+ *
+ * A share written before these keys existed reads as: isPaid → one payment of
+ * the full amount (its repaymentTxId), otherwise none. `isPaid` (fully paid
+ * with money) and `repaymentTxId` (the latest payment's row) are still kept
+ * up to date, so an older client reads every share correctly.
+ *
+ * Every write copies the share and changes only what it means to change, so
+ * a key this version does not know about survives.
+ * ------------------------------------------------------------------------- */
+
+var SHARE_PAYMENTS_MAX = 50;
+
+function isArrayValue_(value) {
+  return Object.prototype.toString.call(value) === '[object Array]';
+}
+
+/** A shallow copy that keeps every key, known or not. */
+function copyShare_(share) {
+  var out = {};
+  if (share && typeof share === 'object') {
+    Object.keys(share).forEach(function (key) { out[key] = share[key]; });
+  }
+  return out;
+}
+
+/** The share's payments, reading an old-format paid share as one full payment. */
+function sharePayments_(share) {
+  if (share && isArrayValue_(share.payments)) {
+    return share.payments
+      .filter(function (p) { return p && Number(p.amount) > 0; })
+      .map(copyShare_);
+  }
+  if (share && share.isPaid) {
+    return [{
+      txId: String(share.repaymentTxId || ''),
+      amount: money_(Number(share.amount) || 0),
+      date: ''
+    }];
+  }
+  return [];
+}
+
+/** What a share comes to: paid, written off, still owed. */
+function shareState_(share) {
+  var amount = money_(Number(share && share.amount) || 0);
+  var payments = sharePayments_(share);
+  var paid = money_(payments.reduce(function (sum, p) { return sum + (Number(p.amount) || 0); }, 0));
+  var writtenOff = money_(Math.max(0, Number(share && share.writtenOff) || 0));
+  var remaining = money_(Math.max(0, amount - paid - writtenOff));
+  return {
+    amount: amount,
+    payments: payments,
+    paid: paid,
+    writtenOff: writtenOff,
+    remaining: remaining,
+    settled: remaining <= SPLIT_EPSILON,
+    fullyPaid: paid >= amount - SPLIT_EPSILON
+  };
+}
+
+/** The share with new payments / write-off, every other key kept. */
+function shareWith_(share, payments, writtenOff) {
+  var next = copyShare_(share);
+  delete next.index;
+  next.amount = money_(Number(share && share.amount) || 0);
+  next.payments = payments;
+  next.writtenOff = money_(Math.max(0, Number(writtenOff) || 0));
+  next.isPaid = shareState_(next).fullyPaid;
+  var last = payments.length ? payments[payments.length - 1] : null;
+  next.repaymentTxId = last ? String(last.txId || '') : '';
+  return next;
+}
+
+/** Shared lookup for the share-level handlers. */
+function billShareFor_(user, query, body) {
+  var bill = findById_('BillSplits', str_(query.id, 'id'));
+  if (!bill || bill.userId !== user.id) {
+    throw apiError_('Bill split not found', 404, 'NOT_FOUND');
+  }
+  var splits = isArrayValue_(bill.splitsJSON) ? bill.splitsJSON.slice() : [];
+  var index = Math.round(num_((body && body.index) !== undefined ? body.index : query.index,
+                              'index', { min: 0, required: true }));
+  var share = splits[index];
+  if (!share) throw apiError_('That person is not on this bill', 404, 'SPLIT_NOT_FOUND');
+  return { bill: bill, splits: splits, index: index, share: share };
+}
+
+function saveShares_(bill, splits) {
+  /* A Sheets cell holds 50,000 characters; refuse well before that rather
+     than have the write fail half-way. */
+  if (JSON.stringify(splits).length > 45000) {
+    throw bad_('This bill has too many payments to record more. Settle or delete it instead.', 'BILL_TOO_LARGE');
+  }
+  var updated = updateRow_('BillSplits', bill.id, {
+    splitsJSON: splits,
+    status: splitsStatus_(splits)
+  });
+  delete updated._row;
+  return updated;
+}
+
+/** "ref 1a2b3c4d": the first 8 letters/digits of an id, as the client writes it. */
+function shortRef_(id) {
+  var compact = String(id || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase();
+  return compact ? 'ref ' + compact : '';
+}
+
 /**
  * Validates the shares array and returns it normalised.
  *
@@ -4842,15 +4963,19 @@ function parseSplits_(value, totalAmount) {
     }
     sum += amount;
 
-    return {
-      personName: personName,
-      amount: money_(amount),
-      isPaid: bool_(entry && entry.isPaid, false),
-      repaymentTxId: str_(entry && entry.repaymentTxId, 'repaymentTxId', {
-        required: false, max: 60
-      }),
-      index: index
-    };
+    /* Unknown keys are kept; the payment state is not taken from a request
+       (only the share-level handlers write it). */
+    var out = copyShare_(entry);
+    delete out.payments;
+    delete out.writtenOff;
+    out.personName = personName;
+    out.amount = money_(amount);
+    out.isPaid = bool_(entry && entry.isPaid, false);
+    out.repaymentTxId = str_(entry && entry.repaymentTxId, 'repaymentTxId', {
+      required: false, max: 60
+    });
+    out.index = index;
+    return out;
   });
 
   if (money_(sum) > money_(totalAmount) + SPLIT_EPSILON) {
@@ -4866,7 +4991,9 @@ function parseSplits_(value, totalAmount) {
 
 /** 'settled' once nobody owes anything. Derived, never taken from the client. */
 function splitsStatus_(splits) {
-  var outstanding = splits.filter(function (s) { return !s.isPaid; }).length;
+  /* Settled once every share is paid or written off (fully or its remainder).
+     For old-format shares this is exactly "every share isPaid". */
+  var outstanding = splits.filter(function (s) { return !shareState_(s).settled; }).length;
   return outstanding === 0 ? 'settled' : 'open';
 }
 
@@ -4878,10 +5005,13 @@ function decorateBillSplit_(row) {
 
   var owedTotal = 0;
   var recovered = 0;
+  var writtenOff = 0;
   splits.forEach(function (s) {
-    var amount = Number(s.amount) || 0;
-    owedTotal += amount;
-    if (s.isPaid) recovered += amount;
+    var state = shareState_(s);
+    var collected = Math.min(state.paid, state.amount);
+    owedTotal += state.amount;
+    recovered += collected;
+    writtenOff += Math.min(state.writtenOff, Math.max(0, state.amount - collected));
   });
 
   var total = Number(row.totalAmount) || 0;
@@ -4894,7 +5024,8 @@ function decorateBillSplit_(row) {
     walletId: row.walletId,
     note: row.note,
     splits: splits,
-    status: row.status || splitsStatus_(splits),
+    /* Always derived, so a bill closed by a write-off reads as settled. */
+    status: splitsStatus_(splits),
     createdAt: row.createdAt,
     expenseTxId: row.expenseTxId,
     defaultRepaymentWalletId: row.defaultRepaymentWalletId || '',
@@ -4902,7 +5033,9 @@ function decorateBillSplit_(row) {
     /* Everyone else's shares added up. */
     owedTotal: money_(owedTotal),
     recovered: money_(recovered),
-    outstanding: money_(owedTotal - recovered),
+    /* No longer expected back; not part of `outstanding`. */
+    writtenOff: money_(writtenOff),
+    outstanding: money_(Math.max(0, owedTotal - recovered - writtenOff)),
     /* What the payer is genuinely out of pocket for — their own share of the
        bill. Implied by the arithmetic rather than stored, so it cannot drift. */
     ownShare: money_(total - owedTotal),
@@ -5216,10 +5349,9 @@ function billSplitsCreate_(user, body) {
     walletId: walletId,
     note: note,
     splitsJSON: splits.map(function (s) {
-      return {
-        personName: s.personName, amount: s.amount, isPaid: s.isPaid,
-        repaymentTxId: s.repaymentTxId
-      };
+      var share = copyShare_(s);
+      delete share.index;
+      return share;
     }),
     status: splitsStatus_(splits),
     createdAt: now,
@@ -5255,12 +5387,16 @@ function billSplitsMarkPaid_(user, query, body) {
   if (!share) throw apiError_('That person is not on this bill', 404, 'SPLIT_NOT_FOUND');
 
   // Idempotent rather than an error: a double-tap on a slow connection should
-  // not book the money back twice.
-  if (share.isPaid) {
+  // not book the money back twice. A share closed by payments or a write-off
+  // has nothing left to collect either.
+  var state = shareState_(share);
+  if (state.settled) {
     return { ok: true, billSplit: decorateBillSplit_(bill), transaction: null, alreadyPaid: true };
   }
 
-  var amount = num_(share.amount, 'amount', { min: 0 });
+  /* What is still owed: the whole share for one with no payments (exactly as
+     before), only the rest for one an earlier payment covered part of. */
+  var amount = state.remaining;
   if (!(amount > 0)) throw bad_('That share has no amount to collect', 'ZERO_SHARE');
 
   /* Where the money actually arrives. Re-checked now rather than trusted from
@@ -5288,18 +5424,13 @@ function billSplitsMarkPaid_(user, query, body) {
   };
   insertRow_('Transactions', tx);
 
-  splits[index] = {
-    personName: share.personName,
-    amount: money_(amount),
-    isPaid: true,
-    repaymentTxId: tx.id
-  };
+  splits[index] = shareWith_(
+    share,
+    state.payments.concat([{ txId: tx.id, amount: money_(amount), date: tx.date }]),
+    state.writtenOff
+  );
 
-  var updated = updateRow_('BillSplits', bill.id, {
-    splitsJSON: splits,
-    status: splitsStatus_(splits)
-  });
-  delete updated._row;
+  var updated = saveShares_(bill, splits);
 
   return { ok: true, billSplit: decorateBillSplit_(updated), transaction: tx };
 }
@@ -5327,6 +5458,11 @@ function billSplitsMarkUnpaid_(user, query, body) {
   var share = splits[index];
   if (!share) throw apiError_('That person is not on this bill', 404, 'SPLIT_NOT_FOUND');
 
+  /* Every payment's row: for an old-format share that is exactly the one
+     repaymentTxId, as before. Extra-income rows are left alone (the client
+     offers to remove them), and the write-off is cleared: the share is back
+     to plainly unpaid. */
+  var payments = sharePayments_(share);
   var removedTxId = str_(share.repaymentTxId, 'repaymentTxId', { required: false, max: 60 });
   /* Reported back so the client credits the right balance. A repayment can
      land in a different wallet from the one that paid the bill, so undoing it
@@ -5334,10 +5470,165 @@ function billSplitsMarkUnpaid_(user, query, body) {
      knows. */
   var removedWalletId = '';
   var removedAmount = 0;
+  var removedIds = [];
+  var extraTxIds = [];
+  payments.forEach(function (p) {
+    if (p.extraTxId) extraTxIds.push(String(p.extraTxId));
+    var id = String(p.txId || '');
+    if (!id) return;
+    var tx = findById_('Transactions', id);
+    // Only ever deletes a row this user owns, and only one the share itself
+    // points at — never a transaction found by matching amounts.
+    if (tx && tx.userId === user.id) {
+      removedWalletId = tx.walletId;
+      removedAmount += Number(tx.amount) || 0;
+      removedIds.push(id);
+      deleteRow_('Transactions', id);
+    }
+  });
+  if (!removedTxId && removedIds.length) removedTxId = removedIds[removedIds.length - 1];
+
+  splits[index] = shareWith_(share, [], 0);
+
+  var updated = saveShares_(bill, splits);
+
+  return {
+    ok: true,
+    billSplit: decorateBillSplit_(updated),
+    removedTransactionId: removedTxId,
+    removedTransactionIds: removedIds,
+    removedWalletId: removedWalletId,
+    removedAmount: money_(removedAmount),
+    extraTxIds: extraTxIds
+  };
+}
+
+/**
+ * Records one payment against a share: all of it, part of it, or more.
+ *
+ * `amount` is what arrived. Up to what is still owed becomes a repayment
+ * (income, "Reimbursement", note "<person> · <bill> · ref <bill>"); anything
+ * above it becomes one extra income row in the same wallet on the same date
+ * (category and sentence from the client, " · ref <repayment>" appended) —
+ * the same split the overpayment flow made, now done here so both rows land
+ * in one locked call.
+ *
+ * Safe to retry: a request carrying a `clientId` this share has already seen
+ * returns that payment instead of writing a second row.
+ */
+function billSplitsRecordPayment_(user, query, body) {
+  body = body || {};
+  var found = billShareFor_(user, query, body);
+  var bill = found.bill;
+  var share = found.share;
+  var state = shareState_(share);
+
+  var clientId = str_(body.clientId, 'clientId', { required: false, max: 64 });
+  if (clientId) {
+    var seen = state.payments.filter(function (p) { return p.clientId === clientId; })[0];
+    if (seen) {
+      return {
+        ok: true, billSplit: decorateBillSplit_(bill), transaction: null, extraTransaction: null,
+        payment: seen, alreadyRecorded: true
+      };
+    }
+  }
+
+  if (state.settled) {
+    return { ok: true, billSplit: decorateBillSplit_(bill), transaction: null, extraTransaction: null, alreadyPaid: true };
+  }
+  if (state.payments.length >= SHARE_PAYMENTS_MAX) {
+    throw bad_('This share already has ' + SHARE_PAYMENTS_MAX + ' payments', 'TOO_MANY_PAYMENTS');
+  }
+
+  var received = money_(num_(body.amount, 'amount', { min: 0, required: true }));
+  if (!(received > 0)) throw bad_('Enter the amount received', 'ZERO_PAYMENT');
+
+  var applied = money_(Math.min(received, state.remaining));
+  var extra = money_(received - applied);
+
+  var receiving = repaymentWallet_(user, bill, body.receivingWalletId);
+  var date = isoDate_(body.date || toDateKey_(new Date()), 'date');
+  var now = new Date().toISOString();
+
+  var tx = {
+    id: uuid_(),
+    userId: user.id,
+    walletId: receiving.id,
+    toWalletId: '',
+    type: 'income',
+    amount: applied,
+    category: 'Reimbursement',
+    note: share.personName + ' · ' + bill.title + ' · ' + shortRef_(bill.id),
+    date: date,
+    createdAt: now,
+    installmentGroupId: '',
+    installmentIndex: ''
+  };
+  insertRow_('Transactions', tx);
+
+  var extraTx = null;
+  if (extra > SPLIT_EPSILON) {
+    var sentence = str_(body.extraNote, 'extraNote', { required: false, max: 250 }) ||
+      ('Extra from ' + share.personName + ' – ' + bill.title);
+    extraTx = {
+      id: uuid_(),
+      userId: user.id,
+      walletId: receiving.id,
+      toWalletId: '',
+      type: 'income',
+      amount: extra,
+      category: str_(body.extraCategory, 'extraCategory', { required: false, max: 60 }) || 'Reimbursement',
+      note: sentence + ' · ' + shortRef_(tx.id),
+      date: date,
+      createdAt: now,
+      installmentGroupId: '',
+      installmentIndex: ''
+    };
+    insertRow_('Transactions', extraTx);
+  }
+
+  var payment = { txId: tx.id, amount: applied, date: date };
+  if (clientId) payment.clientId = clientId;
+  if (extraTx) payment.extraTxId = extraTx.id;
+
+  found.splits[found.index] = shareWith_(share, state.payments.concat([payment]), state.writtenOff);
+  var updated = saveShares_(bill, found.splits);
+
+  return {
+    ok: true,
+    billSplit: decorateBillSplit_(updated),
+    transaction: tx,
+    extraTransaction: extraTx,
+    payment: payment
+  };
+}
+
+/**
+ * Undoes a share's latest payment: deletes its income row, leaves the rest.
+ * The extra-income row (if any) is reported, not deleted: the client asks.
+ * `txId`, when sent, must be the latest payment's, so a stale screen cannot
+ * undo a different payment from the one it shows.
+ */
+function billSplitsUndoPayment_(user, query, body) {
+  body = body || {};
+  var found = billShareFor_(user, query, body);
+  var share = found.share;
+  var state = shareState_(share);
+  var last = state.payments[state.payments.length - 1];
+  if (!last) {
+    return { ok: true, billSplit: decorateBillSplit_(found.bill), removedTransactionId: '', removedWalletId: '', removedAmount: 0, extraTxId: '' };
+  }
+  var expected = str_(body.txId, 'txId', { required: false, max: 60 });
+  if (expected && expected !== String(last.txId || '')) {
+    throw apiError_('That payment is no longer the latest one. Refresh and try again.', 409, 'PAYMENT_CHANGED');
+  }
+
+  var removedWalletId = '';
+  var removedAmount = 0;
+  var removedTxId = String(last.txId || '');
   if (removedTxId) {
     var tx = findById_('Transactions', removedTxId);
-    // Only ever deletes a row this user owns, and only the one the share
-    // itself points at — never a transaction found by matching amounts.
     if (tx && tx.userId === user.id) {
       removedWalletId = tx.walletId;
       removedAmount = Number(tx.amount) || 0;
@@ -5345,26 +5636,42 @@ function billSplitsMarkUnpaid_(user, query, body) {
     }
   }
 
-  splits[index] = {
-    personName: share.personName,
-    amount: money_(Number(share.amount) || 0),
-    isPaid: false,
-    repaymentTxId: ''
-  };
-
-  var updated = updateRow_('BillSplits', bill.id, {
-    splitsJSON: splits,
-    status: splitsStatus_(splits)
-  });
-  delete updated._row;
+  found.splits[found.index] = shareWith_(share, state.payments.slice(0, -1), state.writtenOff);
+  var updated = saveShares_(found.bill, found.splits);
 
   return {
     ok: true,
     billSplit: decorateBillSplit_(updated),
     removedTransactionId: removedTxId,
     removedWalletId: removedWalletId,
-    removedAmount: money_(removedAmount)
+    removedAmount: money_(removedAmount),
+    extraTxId: String(last.extraTxId || '')
   };
+}
+
+/** Stops expecting what is left of a share. No transaction is written. */
+function billSplitsWriteOff_(user, query, body) {
+  var found = billShareFor_(user, query, body);
+  var state = shareState_(found.share);
+  if (state.settled) {
+    return { ok: true, billSplit: decorateBillSplit_(found.bill), writtenOff: 0, alreadySettled: true };
+  }
+  var amount = state.remaining;
+  found.splits[found.index] = shareWith_(found.share, state.payments, money_(state.writtenOff + amount));
+  var updated = saveShares_(found.bill, found.splits);
+  return { ok: true, billSplit: decorateBillSplit_(updated), writtenOff: amount };
+}
+
+/** Expects the written-off part again. */
+function billSplitsUndoWriteOff_(user, query, body) {
+  var found = billShareFor_(user, query, body);
+  var state = shareState_(found.share);
+  if (!(state.writtenOff > 0)) {
+    return { ok: true, billSplit: decorateBillSplit_(found.bill), restored: 0 };
+  }
+  found.splits[found.index] = shareWith_(found.share, state.payments, 0);
+  var updated = saveShares_(found.bill, found.splits);
+  return { ok: true, billSplit: decorateBillSplit_(updated), restored: state.writtenOff };
 }
 
 /** Edits the parts of a bill that are safe to change after the fact. */
@@ -5420,7 +5727,11 @@ function billSplitsUpdate_(user, query, body) {
     throw apiError_('Cannot edit a resolved bill', 409, 'BILL_RESOLVED');
   }
 
-  var paid = existing.filter(function (share) { return share && share.isPaid; });
+  var paid = existing.filter(function (share) {
+    if (!share) return false;
+    var state = shareState_(share);
+    return share.isPaid || state.paid > 0 || state.writtenOff > 0;
+  });
   if (paid.length) {
     throw apiError_(
       'Someone has already paid you back on this bill, so it can no longer be edited. ' +
@@ -5469,8 +5780,13 @@ function billSplitsUpdate_(user, query, body) {
     walletId: walletId,
     splitsJSON: splits.map(function (s) {
       /* Forced unpaid — see the note above. An editable bill has no
-         repayments by definition, so this is also simply the truth. */
-      return { personName: s.personName, amount: s.amount, isPaid: false, repaymentTxId: '' };
+         repayments by definition, so this is also simply the truth. Other
+         keys on the share are kept. */
+      var share = copyShare_(s);
+      delete share.index;
+      share.isPaid = false;
+      share.repaymentTxId = '';
+      return share;
     }),
     status: 'open'
   };
@@ -5521,7 +5837,13 @@ function billSplitsDelete_(user, query) {
     var ids = {};
     if (bill.expenseTxId) ids[bill.expenseTxId] = true;
     (Object.prototype.toString.call(bill.splitsJSON) === '[object Array]' ? bill.splitsJSON : [])
-      .forEach(function (s) { if (s && s.repaymentTxId) ids[s.repaymentTxId] = true; });
+      .forEach(function (s) {
+        if (s && s.repaymentTxId) ids[s.repaymentTxId] = true;
+        sharePayments_(s).forEach(function (p) {
+          if (p.txId) ids[p.txId] = true;
+          if (p.extraTxId) ids[p.extraTxId] = true;
+        });
+      });
 
     removed = deleteWhere_('Transactions', function (t) {
       return t.userId === user.id && ids[t.id] === true;
@@ -8696,6 +9018,136 @@ function testWalletFieldsRoundTrip() {
   Logger.log(failures.length
     ? 'WALLET FIELDS FAILURES:\n - ' + failures.join('\n - ')
     : 'Wallet fields: all checks passed (' + samples.length + ' tricky values round-tripped exactly; temp wallet deleted).');
+  return failures;
+}
+
+/**
+ * Bill split partial payments / write-offs, end to end on a temp wallet and
+ * bill (deleted afterwards, with every transaction they wrote). Run from the
+ * editor; the log lists any failed check.
+ */
+function testBillSplitPartialRoundTrip() {
+  var user = readTable_('Users').filter(function (u) { return u.active !== false; })[0];
+  if (!user) { Logger.log('testBillSplitPartialRoundTrip: no active user'); return; }
+  var failures = [];
+  var check = function (label, ok) { if (!ok) failures.push(label); };
+  var near = function (a, b) { return Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.005; };
+  var wallet = null;
+  var bills = [];
+  var strayTx = [];
+  var txExists = function (id) { invalidate_('Transactions'); return !!(id && findById_('Transactions', id)); };
+  try {
+    wallet = walletsCreate_(user, { name: 'QW TEST split ' + Date.now(), kind: 'cash' });
+    var created = billSplitsCreate_(user, {
+      title: 'QW TEST partial', totalAmount: 150, walletId: wallet.id,
+      splits: [{ personName: 'A', amount: 50, futureKey: 'keep me' }, { personName: 'B', amount: 50 }]
+    });
+    var bill = created.billSplit;
+    bills.push(bill.id);
+    check('new bill open', bill.status === 'open' && near(bill.outstanding, 100));
+    check('unknown key kept on create', bill.splits[0].futureKey === 'keep me');
+
+    // Partial 30 of 50.
+    var p1 = billSplitsRecordPayment_(user, { id: bill.id }, { index: 0, amount: 30, clientId: 'c1', receivingWalletId: wallet.id });
+    check('partial: one income of 30', p1.transaction && near(p1.transaction.amount, 30) && !p1.extraTransaction);
+    check('partial: note has bill ref', p1.transaction && p1.transaction.note.indexOf(shortRef_(bill.id)) > 0);
+    var s0 = p1.billSplit.splits[0];
+    check('partial: not paid, 20 left', s0.isPaid === false && near(shareState_(s0).remaining, 20));
+    check('partial: bill outstanding 70', near(p1.billSplit.outstanding, 70) && near(p1.billSplit.recovered, 30));
+    check('unknown key kept after payment', s0.futureKey === 'keep me');
+
+    // Retry with the same clientId writes nothing.
+    var retry = billSplitsRecordPayment_(user, { id: bill.id }, { index: 0, amount: 30, clientId: 'c1' });
+    check('retry: alreadyRecorded, no new row', retry.alreadyRecorded === true && retry.transaction === null);
+    invalidate_('BillSplits');
+    check('retry: still one payment', shareState_(findById_('BillSplits', bill.id).splitsJSON[0]).payments.length === 1);
+
+    // Second payment 25 when 20 is left: 20 repayment + 5 extra.
+    var p2 = billSplitsRecordPayment_(user, { id: bill.id }, {
+      index: 0, amount: 25, clientId: 'c2', extraCategory: 'Reimbursement', extraNote: 'Extra from A – QW TEST partial'
+    });
+    check('last: repayment 20', p2.transaction && near(p2.transaction.amount, 20));
+    check('last: extra 5 with ref', p2.extraTransaction && near(p2.extraTransaction.amount, 5) &&
+      p2.extraTransaction.note.indexOf(shortRef_(p2.transaction.id)) > 0);
+    s0 = p2.billSplit.splits[0];
+    check('last: A paid, 2 payments', s0.isPaid === true && shareState_(s0).payments.length === 2 && s0.repaymentTxId === p2.transaction.id);
+    check('last: bill still open (B)', p2.billSplit.status === 'open' && near(p2.billSplit.outstanding, 50));
+    var extraId = p2.extraTransaction && p2.extraTransaction.id;
+    var settledAgain = billSplitsRecordPayment_(user, { id: bill.id }, { index: 0, amount: 10, clientId: 'c3' });
+    check('paid share takes no more', settledAgain.alreadyPaid === true && settledAgain.transaction === null);
+
+    // B pays 10 then the rest is written off: the bill closes.
+    billSplitsRecordPayment_(user, { id: bill.id }, { index: 1, amount: 10, clientId: 'b1' });
+    var wo = billSplitsWriteOff_(user, { id: bill.id }, { index: 1 });
+    check('write-off: 40, no transaction', near(wo.writtenOff, 40));
+    check('write-off: bill settled', wo.billSplit.status === 'settled' && near(wo.billSplit.outstanding, 0) && near(wo.billSplit.writtenOff, 40));
+    check('write-off: B not isPaid', wo.billSplit.splits[1].isPaid === false);
+    var mp = billSplitsMarkPaid_(user, { id: bill.id }, { index: 1 });
+    check('markPaid on written-off share is a no-op', mp.alreadyPaid === true && mp.transaction === null);
+
+    // Undo the write-off, then B's payment.
+    var uw = billSplitsUndoWriteOff_(user, { id: bill.id }, { index: 1 });
+    check('undo write-off: open, 40 owed again', uw.billSplit.status === 'open' && near(uw.billSplit.outstanding, 40));
+    var up = billSplitsUndoPayment_(user, { id: bill.id }, { index: 1 });
+    check('undo payment: row deleted', up.removedTransactionId && !txExists(up.removedTransactionId));
+    check('undo payment: B owes 50', near(shareState_(up.billSplit.splits[1]).remaining, 50));
+
+    // Undo A's last payment: extra reported, not deleted.
+    var upA = billSplitsUndoPayment_(user, { id: bill.id }, { index: 0, txId: p2.transaction.id });
+    check('undo A: extra reported and kept', upA.extraTxId === extraId && txExists(extraId));
+    strayTx.push(extraId);
+    check('undo A: back to 30 of 50', upA.billSplit.splits[0].isPaid === false && near(shareState_(upA.billSplit.splits[0]).paid, 30));
+    var stale = false;
+    try { billSplitsUndoPayment_(user, { id: bill.id }, { index: 0, txId: p2.transaction.id }); } catch (e) { stale = e.__code === 'PAYMENT_CHANGED'; }
+    check('undo with a stale txId refused', stale);
+
+    // markPaid on a partly paid share collects only the rest.
+    var mpA = billSplitsMarkPaid_(user, { id: bill.id }, { index: 0 });
+    check('markPaid after partial: 20', mpA.transaction && near(mpA.transaction.amount, 20) && mpA.billSplit.splits[0].isPaid === true);
+    check('unknown key survived everything', mpA.billSplit.splits[0].futureKey === 'keep me');
+
+    // markUnpaid removes every payment row.
+    var ids = shareState_(mpA.billSplit.splits[0]).payments.map(function (p) { return p.txId; });
+    var mu = billSplitsMarkUnpaid_(user, { id: bill.id }, { index: 0 });
+    check('markUnpaid: all payment rows gone', ids.length === 2 && ids.every(function (id) { return !txExists(id); }));
+    check('markUnpaid: share unpaid', mu.billSplit.splits[0].isPaid === false && near(shareState_(mu.billSplit.splits[0]).remaining, 50));
+
+    // Old-format share: isPaid true + repaymentTxId, no payments key.
+    var legacyTx = { id: uuid_(), userId: user.id, walletId: wallet.id, toWalletId: '', type: 'income', amount: 50,
+      category: 'Reimbursement', note: 'A · QW TEST legacy', date: toDateKey_(new Date()),
+      createdAt: new Date().toISOString(), installmentGroupId: '', installmentIndex: '' };
+    insertRow_('Transactions', legacyTx);
+    var legacy = billSplitsCreate_(user, { title: 'QW TEST legacy', totalAmount: 100, walletId: wallet.id, splits: [{ personName: 'A', amount: 50 }] });
+    bills.push(legacy.billSplit.id);
+    updateRow_('BillSplits', legacy.billSplit.id, {
+      splitsJSON: [{ personName: 'A', amount: 50, isPaid: true, repaymentTxId: legacyTx.id, legacyKey: 1 }], status: 'settled'
+    });
+    invalidate_('BillSplits');
+    var old = decorateBillSplit_(findById_('BillSplits', legacy.billSplit.id));
+    check('old paid share reads as settled', old.status === 'settled' && near(old.recovered, 50) && near(old.outstanding, 0) && near(old.writtenOff, 0));
+    check('old paid share = one full payment', shareState_(old.splits[0]).payments.length === 1 && shareState_(old.splits[0]).payments[0].txId === legacyTx.id);
+    var oldUndo = billSplitsMarkUnpaid_(user, { id: legacy.billSplit.id }, { index: 0 });
+    check('old share markUnpaid deletes its row', oldUndo.removedTransactionId === legacyTx.id && !txExists(legacyTx.id));
+    check('old share keeps its unknown key', oldUndo.billSplit.splits[0].legacyKey === 1);
+    var oldPaid = billSplitsMarkPaid_(user, { id: legacy.billSplit.id }, { index: 0 });
+    check('old share markPaid: full 50 again', oldPaid.transaction && near(oldPaid.transaction.amount, 50) && oldPaid.billSplit.status === 'settled');
+  } catch (err) {
+    failures.push('threw: ' + err.message);
+  } finally {
+    bills.forEach(function (id) {
+      try { billSplitsDelete_(user, { id: id }); } catch (e) { failures.push('cleanup bill: ' + e.message); }
+    });
+    invalidate_('Transactions');
+    strayTx.forEach(function (id) { if (id && findById_('Transactions', id)) deleteRow_('Transactions', id); });
+    if (wallet) {
+      var left = deleteWhere_('Transactions', function (t) { return t.walletId === wallet.id; });
+      if (left) failures.push('cleanup: ' + left + ' transaction(s) were left on the temp wallet (now removed)');
+      deleteRow_('Wallets', wallet.id);
+    }
+  }
+  Logger.log(failures.length
+    ? 'BILL SPLIT PARTIAL FAILURES:\n - ' + failures.join('\n - ')
+    : 'Bill split partial payments: all checks passed (temp wallet, 2 bills and their transactions deleted).');
   return failures;
 }
 

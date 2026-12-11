@@ -241,9 +241,29 @@ export type BillSplitStatus = 'open' | 'settled';
 export interface BillSplitShare {
   personName: string;
   amount: number;
+  /** Fully paid with money (not set by a write-off). */
   isPaid: boolean;
-  /** The income Transaction that settled this share. Empty while unpaid. */
+  /** The latest payment's income Transaction. Empty while nothing is paid. */
   repaymentTxId: string;
+  /**
+   * One entry per payment, oldest first. Absent on shares written before
+   * partial payments existed: an old paid share reads as one full payment
+   * (see lib/splitShares).
+   */
+  payments?: BillSplitPayment[];
+  /** What the user stopped expecting back. No transaction is written for it. */
+  writtenOff?: number;
+}
+
+export interface BillSplitPayment {
+  /** The repayment income Transaction. */
+  txId: string;
+  amount: number;
+  date: string;
+  /** The idempotency key the client sent; a retry with it writes nothing. */
+  clientId?: string;
+  /** The extra-income row, when more than was owed arrived. */
+  extraTxId?: string;
 }
 
 /**
@@ -280,6 +300,9 @@ export interface BillSplit {
   /** Everyone else's shares added up. Never more than `totalAmount`. */
   owedTotal: number;
   recovered: number;
+  /** No longer expected back. Absent from an older server (read as 0). */
+  writtenOff?: number;
+  /** Still expected back: owed − recovered − written off. */
   outstanding: number;
   /** `totalAmount - owedTotal` — what the payer is genuinely out of pocket. */
   ownShare: number;
@@ -294,6 +317,31 @@ export interface BillSplitResult {
   /** Null when `markPaid` was a no-op because the share was already settled. */
   transaction: Transaction | null;
   alreadyPaid?: boolean;
+}
+
+/** `billSplits.recordPayment`. */
+export interface BillSplitPaymentResult {
+  ok: boolean;
+  billSplit: BillSplit;
+  /** The repayment row; null when nothing was written (retry or already settled). */
+  transaction: Transaction | null;
+  /** The extra-income row for money above what was owed, if any. */
+  extraTransaction: Transaction | null;
+  payment?: BillSplitPayment;
+  /** This clientId was already recorded: nothing new was written. */
+  alreadyRecorded?: boolean;
+  alreadyPaid?: boolean;
+}
+
+/** `billSplits.undoPayment`. */
+export interface BillSplitUndoPaymentResult {
+  ok: boolean;
+  billSplit: BillSplit;
+  removedTransactionId: string;
+  removedWalletId: string;
+  removedAmount: number;
+  /** The payment's extra-income row, reported (not deleted) so the UI can ask. */
+  extraTxId: string;
 }
 
 export interface BillSplitUnpaidResult {

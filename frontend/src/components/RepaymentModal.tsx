@@ -5,8 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from './Icon';
 import { Alert, Button, DecimalInput, Field, Input, Modal, decimalToInput, parseDecimal } from './ui';
 import { WalletPicker } from './WalletPicker';
-import { todayKey } from '../lib/format';
-import { splitReceived } from '../lib/splitOverpay';
+import { cx, todayKey } from '../lib/format';
+import { planPayment, shareState } from '../lib/splitShares';
 import { useMoneyFormatter } from '../state/SettingsContext';
 import { BillSplit, BillSplitShare, WalletBalance } from '../types';
 
@@ -50,8 +50,12 @@ export function RepaymentModal({
   wallets: WalletBalance[];
   busy?: boolean;
   error?: string | null;
-  /** `received`: what actually arrived; more than the share books the rest as extra income. */
-  onConfirm: (receivingWalletId: string, date: string, received: number) => void;
+  /**
+   * `received`: what actually arrived. Above what is still owed, the rest is
+   * booked as extra income; below it, a partial payment — or, with
+   * `writeOffRest`, a payment and a write-off of what is left.
+   */
+  onConfirm: (receivingWalletId: string, date: string, received: number, writeOffRest: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
@@ -59,8 +63,10 @@ export function RepaymentModal({
 
   const [walletId, setWalletId] = useState('');
   const [date, setDate] = useState(todayKey);
-  /* Pre-filled with the share, so the usual case stays one tap. */
+  /* Pre-filled with what is still owed, so the usual case stays one tap. */
   const [received, setReceived] = useState('');
+  /* Less than owed: a partial payment unless the user says otherwise. */
+  const [shortMode, setShortMode] = useState<'partial' | 'writeOff'>('partial');
 
   /* Re-seeded whenever a different share opens the dialog, so the previous
      answer never carries over to the next person on the bill. */
@@ -72,13 +78,16 @@ export function RepaymentModal({
     const known = wallets.some((wallet) => wallet.id === fallback);
     setWalletId(known ? fallback : (wallets[0]?.id ?? ''));
     setDate(todayKey());
-    setReceived(share ? decimalToInput(share.amount) : '');
+    setReceived(share ? decimalToInput(shareState(share).remaining) : '');
+    setShortMode('partial');
   }, [bill, share, wallets]);
 
   if (!bill || !share) return null;
 
+  const state = shareState(share);
   const parsed = received.trim() === '' ? null : parseDecimal(received);
-  const outcome = splitReceived(share.amount, parsed);
+  const plan = planPayment(share, parsed);
+  const writeOffRest = plan.partial && shortMode === 'writeOff';
 
   return (
     <Modal
@@ -95,7 +104,7 @@ export function RepaymentModal({
             variant="primary"
             loading={busy}
             disabled={!walletId || busy}
-            onClick={() => onConfirm(walletId, date, outcome.repayment + outcome.extra)}
+            onClick={() => onConfirm(walletId, date, plan.applied + plan.extra, writeOffRest)}
           >
             {t('split.repaymentConfirm')}
           </Button>
@@ -112,8 +121,13 @@ export function RepaymentModal({
             <strong>{share.personName}</strong>
             <small>{bill.title}</small>
           </span>
-          <strong className="repayment-amount">{money(share.amount)}</strong>
+          <strong className="repayment-amount">{money(state.remaining)}</strong>
         </p>
+        {state.paid > 0 && (
+          <p className="repayment-sofar">
+            {t('split.paidOfLeft', { paid: money(state.paid), amount: money(state.amount), left: money(state.remaining) })}
+          </p>
+        )}
 
         {error && <Alert tone="error">{error}</Alert>}
 
@@ -126,15 +140,41 @@ export function RepaymentModal({
             </Field>
 
             <Field label={t('split.amountReceived')} hint={t('split.amountReceivedHint')}>
-              <DecimalInput value={received} onChange={setReceived} placeholder={decimalToInput(share.amount)} />
+              <DecimalInput value={received} onChange={setReceived} placeholder={decimalToInput(state.remaining)} />
             </Field>
-            {outcome.extra > 0 && (
+            {plan.extra > 0 && (
               <p className="repayment-preview" role="status">
-                {t('split.extraPreview', { owed: money(outcome.repayment), extra: money(outcome.extra) })}
+                {t('split.extraPreview', { owed: money(plan.applied), extra: money(plan.extra) })}
               </p>
             )}
-            {outcome.short && (
-              <Alert tone="warning">{t('split.shortWarning', { owed: money(outcome.repayment) })}</Alert>
+            {plan.partial && (
+              <fieldset className="repayment-short">
+                <legend>{t('split.lessThanOwed', { left: money(plan.leftAfter) })}</legend>
+                <label className={cx('repayment-choice', shortMode === 'partial' && 'is-active')}>
+                  <input
+                    type="radio"
+                    name="repayment-short"
+                    checked={shortMode === 'partial'}
+                    onChange={() => setShortMode('partial')}
+                  />
+                  <span>
+                    <strong>{t('split.partialOption')}</strong>
+                    <small>{t('split.partialOptionHint', { paid: money(plan.applied), left: money(plan.leftAfter) })}</small>
+                  </span>
+                </label>
+                <label className={cx('repayment-choice', shortMode === 'writeOff' && 'is-active')}>
+                  <input
+                    type="radio"
+                    name="repayment-short"
+                    checked={shortMode === 'writeOff'}
+                    onChange={() => setShortMode('writeOff')}
+                  />
+                  <span>
+                    <strong>{t('split.writeOffRestOption', { left: money(plan.leftAfter) })}</strong>
+                    <small>{t('split.writeOffRestHint')}</small>
+                  </span>
+                </label>
+              </fieldset>
             )}
 
             <Field label={t('split.repaymentDate')}>

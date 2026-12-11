@@ -202,6 +202,10 @@ const RESOURCE_ALIASES: Record<string, string> = {
 const ACTION_ALIASES: Record<string, string> = {
   'mark-paid': 'markPaid',
   'mark-unpaid': 'markUnpaid',
+  'record-payment': 'recordPayment',
+  'undo-payment': 'undoPayment',
+  'write-off': 'writeOff',
+  'undo-write-off': 'undoWriteOff',
 };
 
 function resolve(path: string, method: HttpMethod, params?: QueryParams): ResolvedCall {

@@ -19542,3 +19542,167 @@ table.data.tx-table tbody tr.tx-day-row:hover {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+
+/* ==========================================================================
+   Bill split: partial payments and write-offs
+   ========================================================================== */
+
+/* Name, then the status badge with what was paid / left / written off. */
+.split-person-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.split-person-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  min-width: 0;
+}
+
+.split-person-detail {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* The actions get their own line under the name at every width: with undo,
+   write-off and pay side by side they would squeeze the name to nothing. */
+.split-person > .split-person-actions,
+.split-person > .split-person-actions:last-child {
+  grid-column: 2 / -1;
+  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.split-person-actions:empty {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .split-person-actions .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Written off is closed but not paid: muted, not green. */
+.split-person.is-writtenOff .split-person-mark,
+.split-person.is-partialWrittenOff .split-person-mark {
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+
+.split-person.is-writtenOff .split-person-amount,
+.split-person.is-partialWrittenOff .split-person-amount {
+  color: var(--text-muted);
+}
+
+/* Collected · Written off · Still owed */
+.split-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+.split-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.split-summary dt {
+  color: var(--text-muted);
+}
+
+.split-summary dd {
+  margin: 0;
+  font-weight: var(--weight-semi);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Repayment dialog: so far, and the less-than-owed choice. */
+.repayment-sofar {
+  margin: calc(var(--space-2) * -1) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.repayment-short {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: calc(var(--space-1) * -1) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.repayment-short legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+  color: var(--text);
+}
+
+.repayment-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.repayment-choice.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.repayment-choice input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.repayment-choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.repayment-choice strong {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+  overflow-wrap: anywhere;
+}
+
+.repayment-choice small {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* "Partly paid · rest written off" is long in Thai: it wraps inside its
+   column rather than running under the amount beside it. */
+.split-person-status .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

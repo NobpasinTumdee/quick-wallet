@@ -41,9 +41,12 @@ import { mutateMatching, invalidate } from '../api/cache';
 import { api, buildPath } from '../api/client';
 import { toast } from '../lib/toast';
 import { CollectionState, useExcelDB } from './useExcelDB';
+import { sharePayments, shareState } from '../lib/splitShares';
 import {
   BillSplit,
+  BillSplitPaymentResult,
   BillSplitResult,
+  BillSplitUndoPaymentResult,
   BillSplitUnpaidResult,
   Transaction,
   WalletBalance,
@@ -116,12 +119,16 @@ export interface BillSplitterState {
   remove: (bill: BillSplit, keepTransactions?: boolean) => Promise<void>;
 
   /**
-   * The income row for money received above a share (see lib/splitOverpay).
-   * `checkFirst` searches for `ref` and returns the existing row instead of
-   * creating a second one — used by "Try again", where the first attempt may
-   * have landed after all.
+   * One payment against a share — all of what is owed, part of it, or more
+   * (the rest becomes one extra income row, server-side). `clientId` makes it
+   * safe to retry: the server writes nothing for a key it has already seen.
    */
-  recordExtra: (input: ExtraIncomeInput, options?: { checkFirst?: boolean }) => Promise<Transaction>;
+  recordPayment: (bill: BillSplit, index: number, input: RecordPaymentInput) => Promise<BillSplitPaymentResult>;
+  /** Removes a share's latest payment (its extra row is reported, not removed). */
+  undoPayment: (bill: BillSplit, index: number) => Promise<BillSplitUndoPaymentResult>;
+  /** Stops expecting what is left of a share. No transaction. */
+  writeOff: (bill: BillSplit, index: number) => Promise<BillSplit>;
+  undoWriteOff: (bill: BillSplit, index: number) => Promise<BillSplit>;
   /** The extra income row carrying `ref` in its note, if there is one. */
   findExtra: (ref: string) => Promise<Transaction | null>;
   /** Deletes one extra income row (after the user confirmed). */
@@ -131,15 +138,16 @@ export interface BillSplitterState {
   collection: CollectionState<BillSplit>;
 }
 
-export interface ExtraIncomeInput {
-  walletId: string;
+export interface RecordPaymentInput {
+  /** What arrived. Above what is owed, the rest is booked as extra income. */
   amount: number;
+  receivingWalletId: string;
   date: string;
-  category: string;
-  /** Ends with " · ref xxxxxxxx" (extraNote). */
-  note: string;
-  /** "ref xxxxxxxx" (extraRef). */
-  ref: string;
+  /** Idempotency key: the same key on a retry writes nothing new. */
+  clientId: string;
+  /** Category and sentence for the extra row (the server appends its ref). */
+  extraCategory: string;
+  extraNote: string;
 }
 
 export function useBillSplitter(): BillSplitterState {
@@ -161,7 +169,8 @@ export function useBillSplitter(): BillSplitterState {
 
       outstanding += Number(bill.outstanding) || 0;
       recovered += Number(bill.recovered) || 0;
-      owing += (bill.splits ?? []).filter((s) => !s.isPaid).length;
+      // Written off or paid both count as no longer owing.
+      owing += (bill.splits ?? []).filter((s) => !shareState(s).settled).length;
     }
 
     const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -404,7 +413,13 @@ export function useBillSplitter(): BillSplitterState {
 
       if (!keepTransactions) {
         const removedIds = new Set(
-          [bill.expenseTxId, ...(bill.splits ?? []).map((s) => s.repaymentTxId)].filter(Boolean),
+          [
+            bill.expenseTxId,
+            ...(bill.splits ?? []).flatMap((s) => [
+              s.repaymentTxId,
+              ...sharePayments(s).flatMap((p) => [p.txId, p.extraTxId ?? '']),
+            ]),
+          ].filter(Boolean),
         );
         mutateMatching<Transaction[]>('/api/transactions', (rows) =>
           (rows ?? []).filter((row) => !removedIds.has(row.id)),
@@ -428,35 +443,69 @@ export function useBillSplitter(): BillSplitterState {
     return (rows ?? []).find((row) => String(row.note ?? '').toLowerCase().includes(needle)) ?? null;
   }, []);
 
-  const recordExtra = useCallback(
-    async (input: ExtraIncomeInput, options: { checkFirst?: boolean } = {}): Promise<Transaction> => {
-      if (options.checkFirst) {
-        const existing = await findExtra(input.ref);
-        if (existing) {
-          invalidate(DERIVED);
-          return existing;
-        }
+  /** After any share write: the bill as the server decided, rows, balances. */
+  const settleWrite = useCallback(
+    async (billSplit: BillSplit | undefined, added: (Transaction | null | undefined)[], removedIds: string[]) => {
+      if (!billSplit?.id) throw new Error('The server did not return the updated bill');
+      replaceBill(billSplit);
+      for (const tx of added) if (tx) addTransaction(tx);
+      if (removedIds.length) {
+        const gone = new Set(removedIds);
+        mutateMatching<Transaction[]>('/api/transactions', (rows) => (rows ?? []).filter((row) => !gone.has(row.id)));
       }
-      const rollback = patchWallet(input.walletId, input.amount, true);
-      try {
-        const tx = await api.post<Transaction>('/api/transactions', {
-          type: 'income',
-          walletId: input.walletId,
-          amount: input.amount,
-          category: input.category,
-          note: input.note,
-          date: input.date,
-        });
-        if (!tx?.id) throw new Error('The server did not return the transaction');
-        addTransaction(tx);
-        invalidate(DERIVED);
-        return tx;
-      } catch (err) {
-        rollback();
-        throw err;
-      }
+      invalidate(DERIVED);
+      if (added.some(Boolean) || removedIds.length) await wallets.refresh();
     },
-    [findExtra, patchWallet, addTransaction],
+    [replaceBill, addTransaction, wallets],
+  );
+
+  const recordPayment = useCallback(
+    async (bill: BillSplit, index: number, input: RecordPaymentInput) => {
+      const result = await api.post<BillSplitPaymentResult>(`/api/bill-splits/${bill.id}/record-payment`, {
+        index,
+        amount: input.amount,
+        receivingWalletId: input.receivingWalletId,
+        date: input.date,
+        clientId: input.clientId,
+        extraCategory: input.extraCategory,
+        extraNote: input.extraNote,
+      });
+      await settleWrite(result?.billSplit, [result?.transaction, result?.extraTransaction], []);
+      return result;
+    },
+    [settleWrite],
+  );
+
+  const undoPayment = useCallback(
+    async (bill: BillSplit, index: number) => {
+      const last = shareState(bill.splits?.[index]).payments.slice(-1)[0];
+      const result = await api.post<BillSplitUndoPaymentResult>(`/api/bill-splits/${bill.id}/undo-payment`, {
+        index,
+        // Only the payment this screen shows: a stale screen gets a 409.
+        txId: last?.txId || undefined,
+      });
+      await settleWrite(result?.billSplit, [], result?.removedTransactionId ? [result.removedTransactionId] : []);
+      return result;
+    },
+    [settleWrite],
+  );
+
+  const writeOff = useCallback(
+    async (bill: BillSplit, index: number) => {
+      const result = await api.post<{ ok: boolean; billSplit: BillSplit }>(`/api/bill-splits/${bill.id}/write-off`, { index });
+      await settleWrite(result?.billSplit, [], []);
+      return result.billSplit;
+    },
+    [settleWrite],
+  );
+
+  const undoWriteOff = useCallback(
+    async (bill: BillSplit, index: number) => {
+      const result = await api.post<{ ok: boolean; billSplit: BillSplit }>(`/api/bill-splits/${bill.id}/undo-write-off`, { index });
+      await settleWrite(result?.billSplit, [], []);
+      return result.billSplit;
+    },
+    [settleWrite],
   );
 
   const deleteExtra = useCallback(
@@ -491,7 +540,10 @@ export function useBillSplitter(): BillSplitterState {
     markPaid,
     markUnpaid,
     remove,
-    recordExtra,
+    recordPayment,
+    undoPayment,
+    writeOff,
+    undoWriteOff,
     findExtra,
     deleteExtra,
     collection,
