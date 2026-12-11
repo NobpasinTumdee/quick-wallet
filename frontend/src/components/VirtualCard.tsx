@@ -13,9 +13,20 @@
  * this app invented. The dots are texture; the slot that would carry a real
  * number instead carries the billing cycle, which is information the user
  * actually needs and cannot get anywhere else on the screen.
+ *
+ * The exception is a number the user typed in themselves: a card number field
+ * (Wallets "Fields") shows its real last four, can be revealed in full for 30
+ * seconds and copied without being revealed. Name on card and expiry show when
+ * those fields exist and are set to show. CVV never appears on the face.
  */
 
+import { Copy, Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+import { useReveal } from '../hooks/useReveal';
+import { cardFaceFields, groupCardNumber, isAmex, maskedCardNumber } from '../lib/walletFields';
+import { Icon } from './Icon';
+import { copyWalletField } from './WalletFieldRows';
 
 import { CardState, utilizationTone } from '../lib/creditMath';
 import { cx, formatPercent, ordinal } from '../lib/format';
@@ -34,6 +45,15 @@ export function VirtualCard({
   const money = useMoneyFormatter();
   const { wallet } = card;
   const tone = utilizationTone(card.utilization);
+  const reveal = useReveal();
+  const face = cardFaceFields(wallet.fields);
+  const number = face.number;
+  const numberShown = !!number && (!number.masked || reveal.isShown(number.id));
+  const masked = number ? maskedCardNumber(number.value, face.network) : '';
+  const maskedDots = masked.slice(0, -4);
+  const maskedLast4 = masked.slice(-4);
+  /* Buttons cannot sit inside the face when the face is itself a button. */
+  const controls = !onClick;
 
   /* The wallet's colour drives the whole face through two custom properties,
      so a user who recolours a card in the wallet form recolours this without
@@ -49,7 +69,12 @@ export function VirtualCard({
   return (
     <Element
       type={onClick ? 'button' : undefined}
-      className={cx('vcard', `vcard--${tone}`, onClick && 'vcard--interactive')}
+      className={cx(
+        'vcard',
+        `vcard--${tone}`,
+        onClick && 'vcard--interactive',
+        (number || face.name || face.expiry) && 'vcard--details',
+      )}
       style={style}
       onClick={onClick}
     >
@@ -66,12 +91,61 @@ export function VirtualCard({
         ) : null}
       </header>
 
-      <div className="vcard-number" aria-hidden="true">
-        <span>••••</span>
-        <span>••••</span>
-        <span>••••</span>
-        <span>••••</span>
-      </div>
+      {number ? (
+        <div className="vcard-number vcard-number--real">
+          {numberShown ? (
+            <span className="vcard-digits">{groupCardNumber(number.value, isAmex(number.value, face.network))}</span>
+          ) : (
+            /* The dots shrink first, so the last four always stay visible. */
+            <span className="vcard-digits is-masked">
+              <span className="vcard-dots">{maskedDots.trimEnd()}</span>
+              <span className={cx('vcard-last4', maskedDots.endsWith(' ') && 'is-spaced')}>{maskedLast4}</span>
+            </span>
+          )}
+          {controls && number.masked && (
+            <button
+              type="button"
+              className="wf-icon-btn vcard-btn"
+              aria-pressed={numberShown}
+              aria-label={t(numberShown ? 'walletFields.hide' : 'walletFields.reveal', { label: t('walletFields.cardNumberLabel') })}
+              title={t(numberShown ? 'walletFields.hide' : 'walletFields.reveal', { label: t('walletFields.cardNumberLabel') })}
+              onClick={() => reveal.toggle(number.id)}
+            >
+              <Icon icon={numberShown ? EyeOff : Eye} size="sm" />
+            </button>
+          )}
+          {controls && number.copy && (
+            <button
+              type="button"
+              className="wf-icon-btn vcard-btn"
+              aria-label={t('walletFields.copyThing', { label: t('walletFields.cardNumberLabel') })}
+              title={t('walletFields.copyThing', { label: t('walletFields.cardNumberLabel') })}
+              onClick={() => void copyWalletField(number, t)}
+            >
+              <Icon icon={Copy} size="sm" />
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="vcard-number" aria-hidden="true">
+          <span>••••</span>
+          <span>••••</span>
+          <span>••••</span>
+          <span>••••</span>
+        </div>
+      )}
+
+      {(face.name || face.expiry) && (
+        <div className="vcard-holder">
+          <span className="vcard-holder-name">{face.name?.value ?? ''}</span>
+          {face.expiry && (
+            <span className="vcard-holder-exp">
+              <span className="vcard-cycle-label">{t('walletFields.validThru')}</span>
+              <span className="vcard-cycle-value">{face.expiry.value}</span>
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="vcard-owed">
         <span className="vcard-owed-label">{t('wallets.owed')}</span>

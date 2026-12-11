@@ -23,6 +23,8 @@ import { InstallmentForm, InstallmentPayload } from '../components/InstallmentFo
 import { PayBillForm, PayBillPayload } from '../components/PayBillForm';
 import { VirtualCard } from '../components/VirtualCard';
 import { warnIfServerDroppedFields } from '../components/WalletFieldsEditor';
+import { WalletFieldRows } from '../components/WalletFieldRows';
+import { cardFaceFields, cardFaceIds } from '../lib/walletFields';
 import { WalletForm, WalletPayload } from '../components/WalletForm';
 import { Alert, Badge, Button, Card, EmptyState, RefreshButton } from '../components/ui';
 import { CardState, utilizationTone } from '../lib/creditMath';
@@ -188,6 +190,14 @@ export function CreditCardsPage() {
               </div>
             )}
           </div>
+
+          {/* Every shown field the face does not already carry: CVV (masked),
+              network, bank, phone and the user's own fields. */}
+          <WalletFieldRows
+            fields={wallet.fields}
+            exclude={cardFaceIds(cardFaceFields(wallet.fields))}
+            className="credit-fields"
+          />
 
           {noCycle && (
             <Alert tone="info">

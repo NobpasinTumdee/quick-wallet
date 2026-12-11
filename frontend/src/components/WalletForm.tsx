@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ordinal } from '../lib/format';
-import { cleanFields, MAX_FIELDS, MAX_LABEL, MAX_VALUE, normalizeFields } from '../lib/walletFields';
+import { cardTemplateFields, cleanFields, MAX_FIELDS, MAX_LABEL, MAX_VALUE, normalizeFields } from '../lib/walletFields';
 import { WALLET_BANKS, bankIconValue, bankLabel, isBankIcon } from '../lib/walletIcons';
 import { TranslationKey } from '../locales';
 import { useSettings } from '../state/SettingsContext';
@@ -20,7 +20,9 @@ import {
   decimalToInput,
   parseDecimal,
 } from './ui';
+import { Icon } from './Icon';
 import { WalletFieldsEditor } from './WalletFieldsEditor';
+import { CreditCard } from 'lucide-react';
 
 /* `labelKey` rather than `label`: this array is built once at import time, so a
    translated string here would freeze in whatever language was active then. */
@@ -240,6 +242,25 @@ export function WalletForm({
   }
 
   const kinds = KINDS.filter((k) => k.modes.includes(form.mode));
+
+  /* "Add card details": one tap, only on a credit card, only what is missing.
+     Built per render so the labels follow the language; ids are fresh each
+     time, which is fine because nothing is kept until the tap. */
+  const cardTemplate = isCredit
+    ? cardTemplateFields(
+        form.fields,
+        {
+          cardNumber: t('walletFields.tplCardNumber'),
+          nameOnCard: t('walletFields.tplNameOnCard'),
+          expiry: t('walletFields.tplExpiry'),
+          cvv: t('walletFields.tplCvv'),
+          network: t('walletFields.tplNetwork'),
+          bank: t('walletFields.tplBank'),
+          phone: t('walletFields.tplPhone'),
+        },
+        { iconIsBank: isBankIcon(form.icon) },
+      )
+    : [];
 
   return (
     <Modal
@@ -473,7 +494,21 @@ export function WalletForm({
             <span className="section-label" id="wf-section-title">{t('walletFields.sectionTitle')}</span>
             <p className="field-hint">{t('walletFields.sectionHint')}</p>
           </div>
-          <WalletFieldsEditor fields={form.fields} onChange={(fields) => patch('fields', fields)} />
+          <WalletFieldsEditor
+            fields={form.fields}
+            onChange={(fields) => patch('fields', fields)}
+            extraActions={cardTemplate.length > 0 ? (
+              <button
+                type="button"
+                className="wf-preset wf-preset--primary"
+                title={t('walletFields.addCardDetailsHint')}
+                onClick={() => patch('fields', [...form.fields, ...cardTemplate])}
+              >
+                <Icon icon={CreditCard} size="sm" />
+                {t('walletFields.addCardDetails')}
+              </button>
+            ) : undefined}
+          />
         </section>
 
         <Field label={t('common.note')} className="span-2">

@@ -12387,6 +12387,12 @@ line.arate-zero {
    dark marks that would vanish on a pale one. Every banking app does the same
    thing for the same reason. */
 .wallet-icon.is-bank {
+  /* The logo is placed against this box, not sized by the grid track: in a
+     non-square tile (the 38x30 card chip) an <img> at width/height 100% in an
+     auto-sized grid row keeps its own aspect ratio, grows taller than the tile
+     and is clipped at the bottom. Absolutely positioned, it is exactly the
+     tile, and `contain` fits wide and tall logos inside it. */
+  position: relative;
   background: #ffffff;
   /* A hairline so a white logo on a white tile still has an edge against a
      light theme's surface. */
@@ -12394,8 +12400,13 @@ line.arate-zero {
 }
 
 .wallet-icon.is-bank img {
+  position: absolute;
+  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
+  max-width: none;
+  max-height: none;
   /* `contain`, not `cover`: cropping a logo shaves the mark, and on the
      wordmarks in this set it removes letters outright. */
   object-fit: contain;
@@ -19379,4 +19390,118 @@ table.data.tx-table tbody tr.tx-day-row:hover {
   .wf-edit-top {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ---- Card face: a real number, name on card, expiry (wallet fields) ---- */
+
+.vcard-number--real {
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+}
+
+.vcard-digits {
+  flex: 1 1 auto;
+  min-width: 0;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.vcard-digits.is-masked {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+  user-select: none;
+}
+
+/* Clipped from the left (rtl on a run of identical dots reorders nothing),
+   so a narrow card shows "•• •••• 1234" rather than losing the digits. */
+.vcard-dots {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+}
+
+.vcard-last4 {
+  flex: none;
+}
+
+.vcard-last4.is-spaced {
+  padding-inline-start: 0.6em;
+}
+
+/* The face's buttons stay small on the card; the hit area is 44px on touch. */
+.vcard-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  margin: -4px 0;
+}
+
+@media (pointer: coarse) {
+  .vcard-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .vcard-btn::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}
+
+.vcard-holder {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.vcard-holder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.vcard-holder-exp {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  gap: 1px;
+}
+
+/* A card carrying details may need more height than the ID-1 shape gives at
+   narrow widths. `clip` still trims the sheen like `hidden` did, but is not a
+   scroll container, so the box grows to its content instead of cutting the
+   meter and foot off. Browsers without `clip` keep `hidden`. */
+.vcard--details {
+  gap: var(--space-3);
+  overflow: clip;
+}
+
+/* Card detail rows under the figures. */
+.credit-fields {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+}
+
+:root.ui-mobile-v2 .credit-fields {
+  margin: 0 var(--space-1);
 }

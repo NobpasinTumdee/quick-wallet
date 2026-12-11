@@ -14,7 +14,11 @@ import {
   MAX_LABEL,
   formatFieldInput,
   inputModeFor,
+  isExpired,
+  luhnValid,
   makeField,
+  parseExpiry,
+  digitsOnly,
   maskedByDefault,
   maxLengthFor,
   serverDroppedFields,
@@ -254,10 +258,17 @@ export function WalletFieldsEditor({
   );
 }
 
-/** Notes under a value: the CVV storage note (Part 2 adds card checks here). */
+/** Notes under a value: the CVV storage note and soft card checks. None blocks saving. */
 function FieldHints({ field }: { field: WalletField }) {
   const { t } = useTranslation();
   if (field.kind === 'cvv') return <p className="wf-note">{t('walletFields.cvvNote')}</p>;
+  if (field.kind === 'cardNumber' && digitsOnly(field.value).length >= 12 && !luhnValid(field.value)) {
+    return <p className="wf-note wf-note--warn" role="status">{t('walletFields.warnLuhn')}</p>;
+  }
+  if (field.kind === 'expiry' && field.value.length >= 4) {
+    if (!parseExpiry(field.value)) return <p className="wf-note wf-note--warn" role="status">{t('walletFields.warnExpiryFormat')}</p>;
+    if (isExpired(field.value)) return <p className="wf-note wf-note--warn" role="status">{t('walletFields.warnExpired')}</p>;
+  }
   return null;
 }
 

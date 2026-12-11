@@ -96,3 +96,47 @@ test('old-server detection only when fields were sent', () => {
   assert.equal(wf.serverDroppedFields([field], { id: 'w' }), true);
   assert.equal(wf.serverDroppedFields([field], { id: 'w', fields: [] }), false);
 });
+
+const LABELS = {
+  cardNumber: 'Card number', nameOnCard: 'Name on card', expiry: 'Expiry (MM/YY)', cvv: 'CVV',
+  network: 'Card network', bank: 'Issuing bank', phone: 'Customer service',
+};
+
+test('card template: all seven on a bare card, kinds already present skipped', () => {
+  const all = wf.cardTemplateFields([], LABELS, { iconIsBank: false });
+  assert.deepEqual(all.map((f) => f.kind), ['cardNumber', 'name', 'expiry', 'cvv', 'network', 'text', 'phone']);
+  assert.equal(all.find((f) => f.kind === 'cardNumber').masked, true);
+  assert.equal(all.find((f) => f.kind === 'cvv').masked, true);
+  assert.equal(all.find((f) => f.kind === 'name').masked, false);
+  assert.ok(all.every((f) => f.value === '' && f.show && f.copy));
+
+  const existing = [wf.makeField('cardNumber', 'My card', '4111111111111111'), wf.makeField('text', 'issuing BANK ')];
+  const rest = wf.cardTemplateFields(existing, LABELS, { iconIsBank: false });
+  assert.deepEqual(rest.map((f) => f.kind), ['name', 'expiry', 'cvv', 'network', 'phone']);
+});
+
+test('card template: no issuing bank when the icon is a bank logo; respects the field limit', () => {
+  assert.ok(!wf.cardTemplateFields([], LABELS, { iconIsBank: true }).some((f) => f.label === 'Issuing bank'));
+  const eighteen = Array.from({ length: 18 }, (_, i) => wf.makeField('text', 'F' + i));
+  assert.equal(wf.cardTemplateFields(eighteen, LABELS, { iconIsBank: false }).length, 2);
+  const full = Array.from({ length: 20 }, (_, i) => wf.makeField('text', 'F' + i));
+  assert.equal(wf.cardTemplateFields(full, LABELS, { iconIsBank: false }).length, 0);
+});
+
+test('card face: real last four, name and expiry only when shown; CVV never', () => {
+  const number = { ...wf.makeField('cardNumber', 'Card', '4111 1111 1111 1234') };
+  const name = { ...wf.makeField('name', 'Name', 'SOMCHAI J') };
+  const expiry = { ...wf.makeField('expiry', 'Exp', '12/30'), show: false };
+  const cvv = wf.makeField('cvv', 'CVV', '123');
+  const face = wf.cardFaceFields([cvv, number, name, expiry]);
+  assert.equal(face.number.id, number.id);
+  assert.equal(face.name.value, 'SOMCHAI J');
+  assert.equal(face.expiry, undefined, 'hidden expiry stays off the face');
+  assert.deepEqual([...wf.cardFaceIds(face)].sort(), [number.id, name.id].sort());
+  assert.ok(!wf.cardFaceIds(face).has(cvv.id), 'CVV stays in the rows');
+  assert.equal(wf.maskedCardNumber(number.value), '•••• •••• •••• 1234');
+  assert.equal(wf.maskedCardNumber('378282246310005'), '•••• •••••• •0005');
+  assert.deepEqual(wf.cardFaceFields([wf.makeField('cardNumber', 'short', '1234')]).number, undefined);
+  assert.deepEqual(wf.cardFaceFields(undefined), { number: undefined, name: undefined, expiry: undefined, network: undefined });
+  assert.equal(wf.cardFaceFields([wf.makeField('network', 'Net', 'Amex')]).network, 'Amex');
+});

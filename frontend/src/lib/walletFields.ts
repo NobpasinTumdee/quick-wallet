@@ -273,3 +273,74 @@ export function serverDroppedFields(sent: WalletField[], reply: unknown): boolea
   if (!sent.length) return false;
   return !reply || typeof reply !== 'object' || !Array.isArray((reply as { fields?: unknown }).fields);
 }
+
+/* ------------------------------------------------------------------ */
+/* Credit cards                                                        */
+/* ------------------------------------------------------------------ */
+
+/** What the card face shows, taken from the fields (first of each kind, shown, with a value). */
+export interface CardFace {
+  /** A card number with at least 8 digits. */
+  number?: WalletField;
+  name?: WalletField;
+  expiry?: WalletField;
+  network?: string;
+}
+
+export function cardFaceFields(fields: WalletField[] | undefined): CardFace {
+  const list = normalizeFields(fields);
+  const first = (kind: WalletFieldKind, ok: (f: WalletField) => boolean = () => true) =>
+    list.find((f) => f.kind === kind && f.show && f.value.trim() !== '' && ok(f));
+  return {
+    number: first('cardNumber', (f) => digitsOnly(f.value).length >= 8),
+    name: first('name'),
+    expiry: first('expiry'),
+    network: list.find((f) => f.kind === 'network' && f.value.trim())?.value.trim(),
+  };
+}
+
+/** Ids the card face already shows, so the detail rows do not repeat them. */
+export function cardFaceIds(face: CardFace): Set<string> {
+  return new Set([face.number?.id, face.name?.id, face.expiry?.id].filter((id): id is string => !!id));
+}
+
+/** The face's masked number: only the last four digits, in the card's own grouping. */
+export function maskedCardNumber(value: string, network?: string): string {
+  const d = digitsOnly(value);
+  const last4 = d.slice(-4);
+  return isAmex(d, network) ? `•••• •••••• •${last4}` : `•••• •••• •••• ${last4}`;
+}
+
+export type CardTemplateKey = 'cardNumber' | 'nameOnCard' | 'expiry' | 'cvv' | 'network' | 'bank' | 'phone';
+
+const CARD_TEMPLATE: { key: CardTemplateKey; kind: WalletFieldKind }[] = [
+  { key: 'cardNumber', kind: 'cardNumber' },
+  { key: 'nameOnCard', kind: 'name' },
+  { key: 'expiry', kind: 'expiry' },
+  { key: 'cvv', kind: 'cvv' },
+  { key: 'network', kind: 'network' },
+  { key: 'bank', kind: 'text' },
+  { key: 'phone', kind: 'phone' },
+];
+
+/**
+ * The fields "Add card details" appends: the card template minus what the
+ * wallet already has (same kind, or for the bank the same label), and minus
+ * the issuing bank when the wallet's icon is already a bank logo. Limit,
+ * statement day, due day and cashback are columns, never fields.
+ */
+export function cardTemplateFields(
+  existing: WalletField[],
+  labels: Record<CardTemplateKey, string>,
+  options: { iconIsBank: boolean },
+): WalletField[] {
+  const kinds = new Set(existing.map((f) => f.kind));
+  const names = new Set(existing.map((f) => f.label.trim().toLowerCase()));
+  const room = MAX_FIELDS - existing.length;
+  return CARD_TEMPLATE.filter(({ key, kind }) => {
+    if (key === 'bank') return !options.iconIsBank && !names.has(labels.bank.trim().toLowerCase());
+    return !kinds.has(kind);
+  })
+    .slice(0, Math.max(0, room))
+    .map(({ key, kind }) => makeField(kind, labels[key]));
+}
