@@ -52,6 +52,10 @@ export function VirtualCard({
   const masked = number ? maskedCardNumber(number.value, face.network) : '';
   const maskedDots = masked.slice(0, -4);
   const maskedLast4 = masked.slice(-4);
+  /* Whole groups, so a narrow face drops a group rather than cutting one in
+     half. Amex's lone dot before the last four ("•1234") stays with them. */
+  const dotGroups = maskedDots.split(' ').filter(Boolean);
+  const dotTail = maskedDots.endsWith(' ') ? '' : (dotGroups.pop() ?? '');
   /* Buttons cannot sit inside the face when the face is itself a button. */
   const controls = !onClick;
 
@@ -98,8 +102,15 @@ export function VirtualCard({
           ) : (
             /* The dots shrink first, so the last four always stay visible. */
             <span className="vcard-digits is-masked">
-              <span className="vcard-dots">{maskedDots.trimEnd()}</span>
-              <span className={cx('vcard-last4', maskedDots.endsWith(' ') && 'is-spaced')}>{maskedLast4}</span>
+              <span className="vcard-dots">
+                {dotGroups.map((group, index) => (
+                  <span key={index}>{group}</span>
+                ))}
+              </span>
+              <span className={cx('vcard-last4', dotGroups.length > 0 && 'is-spaced')}>
+                {dotTail}
+                {maskedLast4}
+              </span>
             </span>
           )}
           {controls && number.masked && (

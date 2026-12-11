@@ -10357,6 +10357,14 @@ line.arate-zero {
      meter is there) the card grows instead of cutting off the meter and the
      name / billing-cycle foot. Browsers without `clip` keep `hidden`. */
   overflow: clip;
+  /* Fits whatever width it is given, on a 320px phone too. Without these, a
+     face taller than the ID-1 shape turns its height back into a minimum
+     width (height × 1.586, ~436px), and a long name or holder adds its whole
+     unbroken length: the panel then ran off the side of the screen.
+     Inline-size containment makes the face's own width ignore its content;
+     the text inside fits itself to it (ellipsis, `cqi` font sizes). */
+  min-width: 0;
+  container-type: inline-size;
   text-align: left;
   color: inherit;
 }
@@ -10421,10 +10429,13 @@ line.arate-zero {
 .vcard-number {
   position: relative;
   display: flex;
-  gap: var(--space-4);
+  min-width: 0;
+  /* Same as before on a desktop-sized face (16px, 0.14em); a narrow phone
+     face scales the four groups down instead of pushing them past its edge. */
+  gap: clamp(var(--space-2), 5.6cqi, var(--space-4));
   font-family: var(--font-mono);
-  font-size: var(--text-base);
-  letter-spacing: 0.14em;
+  font-size: clamp(0.8125rem, 5.4cqi, var(--text-base));
+  letter-spacing: clamp(0.06em, 0.75cqi, 0.14em);
   color: var(--text-faint);
 }
 
@@ -10539,13 +10550,15 @@ line.arate-zero {
 
 .credit-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  /* minmax(0, …): a plain 1fr cannot shrink below its content's minimum,
+     and a card face's minimum is not small (see .vcard). */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
 
 .credit-panel {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   padding: var(--space-4);
   border-radius: var(--radius-lg);
@@ -19411,7 +19424,10 @@ table.data.tx-table tbody tr.tx-day-row:hover {
 .vcard-digits {
   flex: 1 1 auto;
   min-width: 0;
-  letter-spacing: 0.1em;
+  /* 15px / 0.1em on a desktop-sized face; a phone face tightens a little so
+     the revealed number usually stays on one line (it still wraps if not). */
+  font-size: clamp(0.75rem, 5.2cqi, 1em);
+  letter-spacing: clamp(0.02em, 0.55cqi, 0.1em);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   user-select: text;
@@ -19424,13 +19440,18 @@ table.data.tx-table tbody tr.tx-day-row:hover {
   user-select: none;
 }
 
-/* Clipped from the left (rtl on a run of identical dots reorders nothing),
-   so a narrow card shows "•• •••• 1234" rather than losing the digits. */
+/* The dot groups wrap from the right and only the first line shows, so a
+   narrow face shows "•••• •••• 1234" (whole groups) and never loses the
+   last four. */
 .vcard-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   flex: 0 1 auto;
   min-width: 0;
+  column-gap: 0.6em;
+  height: 1lh;
   overflow: hidden;
-  direction: rtl;
 }
 
 .vcard-last4 {
