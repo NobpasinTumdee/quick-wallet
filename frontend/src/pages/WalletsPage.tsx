@@ -28,7 +28,9 @@ export function WalletsPage() {
   const mobileV2 = useMobileV2();
   const [showArchived, setShowArchived] = useState(false);
 
-  const wallets = useWallets();
+  /* With archived rows: "Show archived" needs them, and AppShell prefetches
+     this same key for the page. */
+  const wallets = useWallets({ includeArchived: true });
   const [editing, setEditing] = useState<WalletBalance | undefined>();
   const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

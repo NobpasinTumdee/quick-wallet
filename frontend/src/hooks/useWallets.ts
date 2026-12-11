@@ -35,8 +35,11 @@ export interface WalletsState extends CollectionState<WalletBalance> {
   deleteWallet: (id: string, password: string, options?: { cascade?: boolean }) => Promise<void>;
 }
 
-export function useWallets(): WalletsState {
-  const collection = useExcelDB<WalletBalance>('wallets');
+/** The Wallets page lists archived wallets too (it filters them itself). */
+const WITH_ARCHIVED = { includeArchived: true } as const;
+
+export function useWallets(options: { includeArchived?: boolean } = {}): WalletsState {
+  const collection = useExcelDB<WalletBalance>('wallets', options.includeArchived ? WITH_ARCHIVED : undefined);
   const { remove } = collection;
 
   const deleteWallet = useCallback(
