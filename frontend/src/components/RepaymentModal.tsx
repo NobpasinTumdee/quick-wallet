@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Icon } from './Icon';
-import { Alert, Button, Field, Input, Modal } from './ui';
+import { Alert, Button, DecimalInput, Field, Input, Modal, decimalToInput, parseDecimal } from './ui';
 import { WalletPicker } from './WalletPicker';
 import { todayKey } from '../lib/format';
+import { splitReceived } from '../lib/splitOverpay';
 import { useMoneyFormatter } from '../state/SettingsContext';
 import { BillSplit, BillSplitShare, WalletBalance } from '../types';
 
@@ -49,7 +50,8 @@ export function RepaymentModal({
   wallets: WalletBalance[];
   busy?: boolean;
   error?: string | null;
-  onConfirm: (receivingWalletId: string, date: string) => void;
+  /** `received`: what actually arrived; more than the share books the rest as extra income. */
+  onConfirm: (receivingWalletId: string, date: string, received: number) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
@@ -57,6 +59,8 @@ export function RepaymentModal({
 
   const [walletId, setWalletId] = useState('');
   const [date, setDate] = useState(todayKey);
+  /* Pre-filled with the share, so the usual case stays one tap. */
+  const [received, setReceived] = useState('');
 
   /* Re-seeded whenever a different share opens the dialog, so the previous
      answer never carries over to the next person on the bill. */
@@ -68,9 +72,13 @@ export function RepaymentModal({
     const known = wallets.some((wallet) => wallet.id === fallback);
     setWalletId(known ? fallback : (wallets[0]?.id ?? ''));
     setDate(todayKey());
+    setReceived(share ? decimalToInput(share.amount) : '');
   }, [bill, share, wallets]);
 
   if (!bill || !share) return null;
+
+  const parsed = received.trim() === '' ? null : parseDecimal(received);
+  const outcome = splitReceived(share.amount, parsed);
 
   return (
     <Modal
@@ -87,7 +95,7 @@ export function RepaymentModal({
             variant="primary"
             loading={busy}
             disabled={!walletId || busy}
-            onClick={() => onConfirm(walletId, date)}
+            onClick={() => onConfirm(walletId, date, outcome.repayment + outcome.extra)}
           >
             {t('split.repaymentConfirm')}
           </Button>
@@ -116,6 +124,18 @@ export function RepaymentModal({
             <Field label={t('split.receiveInto')} hint={t('split.receiveIntoHint')}>
               <WalletPicker wallets={wallets} value={walletId} onChange={setWalletId} />
             </Field>
+
+            <Field label={t('split.amountReceived')} hint={t('split.amountReceivedHint')}>
+              <DecimalInput value={received} onChange={setReceived} placeholder={decimalToInput(share.amount)} />
+            </Field>
+            {outcome.extra > 0 && (
+              <p className="repayment-preview" role="status">
+                {t('split.extraPreview', { owed: money(outcome.repayment), extra: money(outcome.extra) })}
+              </p>
+            )}
+            {outcome.short && (
+              <Alert tone="warning">{t('split.shortWarning', { owed: money(outcome.repayment) })}</Alert>
+            )}
 
             <Field label={t('split.repaymentDate')}>
               <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />

@@ -19508,3 +19508,16 @@ table.data.tx-table tbody tr.tx-day-row:hover {
 :root.ui-mobile-v2 .credit-fields {
   margin: 0 var(--space-1);
 }
+
+/* Repayment: "Repayment 50.00 + extra 5.00 recorded as income". */
+.repayment-preview {
+  margin: calc(var(--space-2) * -1) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--positive) 12%, var(--surface));
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

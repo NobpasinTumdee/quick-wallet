@@ -38,7 +38,7 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import { mutateMatching, invalidate } from '../api/cache';
-import { api } from '../api/client';
+import { api, buildPath } from '../api/client';
 import { toast } from '../lib/toast';
 import { CollectionState, useExcelDB } from './useExcelDB';
 import {
@@ -115,8 +115,31 @@ export interface BillSplitterState {
   markUnpaid: (bill: BillSplit, index: number) => Promise<BillSplitUnpaidResult>;
   remove: (bill: BillSplit, keepTransactions?: boolean) => Promise<void>;
 
+  /**
+   * The income row for money received above a share (see lib/splitOverpay).
+   * `checkFirst` searches for `ref` and returns the existing row instead of
+   * creating a second one — used by "Try again", where the first attempt may
+   * have landed after all.
+   */
+  recordExtra: (input: ExtraIncomeInput, options?: { checkFirst?: boolean }) => Promise<Transaction>;
+  /** The extra income row carrying `ref` in its note, if there is one. */
+  findExtra: (ref: string) => Promise<Transaction | null>;
+  /** Deletes one extra income row (after the user confirmed). */
+  deleteExtra: (tx: Transaction) => Promise<void>;
+
   /** The underlying collection, for anything generic. */
   collection: CollectionState<BillSplit>;
+}
+
+export interface ExtraIncomeInput {
+  walletId: string;
+  amount: number;
+  date: string;
+  category: string;
+  /** Ends with " · ref xxxxxxxx" (extraNote). */
+  note: string;
+  /** "ref xxxxxxxx" (extraRef). */
+  ref: string;
 }
 
 export function useBillSplitter(): BillSplitterState {
@@ -396,6 +419,56 @@ export function useBillSplitter(): BillSplitterState {
     [wallets],
   );
 
+  const findExtra = useCallback(async (ref: string): Promise<Transaction | null> => {
+    if (!ref) return null;
+    const rows = await api.get<Transaction[]>(
+      buildPath('/api/transactions', { search: ref, type: 'income', limit: 20 }),
+    );
+    const needle = ref.toLowerCase();
+    return (rows ?? []).find((row) => String(row.note ?? '').toLowerCase().includes(needle)) ?? null;
+  }, []);
+
+  const recordExtra = useCallback(
+    async (input: ExtraIncomeInput, options: { checkFirst?: boolean } = {}): Promise<Transaction> => {
+      if (options.checkFirst) {
+        const existing = await findExtra(input.ref);
+        if (existing) {
+          invalidate(DERIVED);
+          return existing;
+        }
+      }
+      const rollback = patchWallet(input.walletId, input.amount, true);
+      try {
+        const tx = await api.post<Transaction>('/api/transactions', {
+          type: 'income',
+          walletId: input.walletId,
+          amount: input.amount,
+          category: input.category,
+          note: input.note,
+          date: input.date,
+        });
+        if (!tx?.id) throw new Error('The server did not return the transaction');
+        addTransaction(tx);
+        invalidate(DERIVED);
+        return tx;
+      } catch (err) {
+        rollback();
+        throw err;
+      }
+    },
+    [findExtra, patchWallet, addTransaction],
+  );
+
+  const deleteExtra = useCallback(
+    async (tx: Transaction) => {
+      await api.delete<{ ok: boolean }>(`/api/transactions/${tx.id}`);
+      mutateMatching<Transaction[]>('/api/transactions', (rows) => (rows ?? []).filter((row) => row.id !== tx.id));
+      invalidate(DERIVED);
+      await wallets.refresh();
+    },
+    [wallets],
+  );
+
   const refresh = useCallback(async () => {
     await Promise.all([collection.refresh(), wallets.refresh()]);
   }, [collection, wallets]);
@@ -418,6 +491,9 @@ export function useBillSplitter(): BillSplitterState {
     markPaid,
     markUnpaid,
     remove,
+    recordExtra,
+    findExtra,
+    deleteExtra,
     collection,
   };
 }

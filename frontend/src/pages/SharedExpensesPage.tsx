@@ -36,6 +36,9 @@ import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
 import { BillSplit } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useConfirm } from '../hooks/useConfirm';
+import { ExtraIncomeInput } from '../hooks/useBillSplitter';
+import { extraCategory, extraNote, extraRef, splitReceived } from '../lib/splitOverpay';
+import { Transaction } from '../types';
 import { SharedSkeleton } from '../components/skeleton/pageSkeletons';
 
 export function SharedExpensesPage() {
@@ -87,8 +90,29 @@ export function SharedExpensesPage() {
   /** The share waiting on a "which wallet?" answer. */
   const [settling, setSettling] = useState<{ bill: BillSplit; index: number } | null>(null);
 
-  async function pay(bill: BillSplit, index: number, receivingWalletId: string, date: string) {
+  /**
+   * Books money received above a share as one income row. On failure the
+   * repayment stays saved and the toast offers "Try again", which looks for
+   * the row first so it can never be created twice.
+   */
+  async function saveExtra(input: ExtraIncomeInput, retry: boolean, repaid: string) {
+    try {
+      await splitter.recordExtra(input, { checkFirst: retry });
+      if (retry) toast.success(t('split.extraRecorded', { extra: money(input.amount) }));
+      return true;
+    } catch {
+      toast.error(
+        t('split.extraFailed', { amount: repaid, extra: money(input.amount) }),
+        t('split.extraFailedTitle'),
+        { duration: 20000, action: { label: t('split.tryAgain'), onClick: () => void saveExtra(input, true, repaid) } },
+      );
+      return false;
+    }
+  }
+
+  async function pay(bill: BillSplit, index: number, receivingWalletId: string, date: string, received: number) {
     const share = bill.splits[index];
+    const outcome = splitReceived(share.amount, received);
     // Keyed per share, not per page: two people on the same bill can be marked
     // off in sequence without the second button going dead while the first
     // settles.
@@ -98,16 +122,49 @@ export function SharedExpensesPage() {
       const result = await splitter.markPaid(bill, index, receivingWalletId, date);
       setSettling(null);
       const wallet = payableFrom.find((w) => w.id === receivingWalletId);
-      toast.success(
-        result.alreadyPaid
-          ? t('split.alreadyPaid', { name: share.personName })
-          : t('split.paidToast', {
-              name: share.personName,
-              amount: money(share.amount),
-              wallet: wallet?.name ?? '',
-            }),
-        t('split.paidToastTitle'),
-      );
+
+      /* Only after the repayment is saved, and only once: an "already paid"
+         answer means another tab settled it, extra and all. */
+      const repaymentTx = result.transaction;
+      let extraSaved = false;
+      if (!result.alreadyPaid && outcome.extra > 0 && repaymentTx) {
+        const ref = extraRef(repaymentTx.id);
+        extraSaved = await saveExtra(
+          {
+            walletId: repaymentTx.walletId || receivingWalletId,
+            amount: outcome.extra,
+            date: repaymentTx.date || date,
+            category: extraCategory(settings.categories),
+            note: extraNote(t('split.extraNote', { name: share.personName, bill: bill.title }), ref),
+            ref,
+          },
+          false,
+          money(share.amount),
+        );
+      }
+
+      if (result.alreadyPaid) {
+        toast.success(t('split.alreadyPaid', { name: share.personName }), t('split.paidToastTitle'));
+      } else if (extraSaved) {
+        toast.success(
+          t('split.paidWithExtraToast', {
+            name: share.personName,
+            amount: money(share.amount),
+            extra: money(outcome.extra),
+            wallet: wallet?.name ?? '',
+          }),
+          t('split.paidToastTitle'),
+        );
+      } else if (outcome.extra <= 0) {
+        toast.success(
+          t('split.paidToast', {
+            name: share.personName,
+            amount: money(share.amount),
+            wallet: wallet?.name ?? '',
+          }),
+          t('split.paidToastTitle'),
+        );
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : t('split.recordFailed'));
     } finally {
@@ -118,8 +175,15 @@ export function SharedExpensesPage() {
   async function undo(bill: BillSplit, index: number) {
     setBusyShare(`${bill.id}:${index}`);
     setActionError(null);
+    /* Read before the undo clears it: the extra (if any) carries this ref. */
+    const ref = extraRef(bill.splits[index]?.repaymentTxId ?? '');
     try {
       await splitter.markUnpaid(bill, index);
+      if (ref) {
+        // Best effort: a failed lookup leaves the extra in Activity, never breaks the undo.
+        const extra = await splitter.findExtra(ref).catch(() => null);
+        if (extra) confirmExtra.ask(extra);
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : t('split.recordFailed'));
     } finally {
@@ -128,6 +192,8 @@ export function SharedExpensesPage() {
   }
 
   const confirmDelete = useConfirm<BillSplit>();
+  /** After undoing a repayment that had an extra: offer to delete it too. */
+  const confirmExtra = useConfirm<Transaction>();
 
   async function remove(bill: BillSplit) {
     setActionError(null);
@@ -377,8 +443,8 @@ export function SharedExpensesPage() {
         wallets={payableFrom}
         busy={busyShare !== null}
         error={actionError}
-        onConfirm={(receivingWalletId, date) => {
-          if (settling) void pay(settling.bill, settling.index, receivingWalletId, date);
+        onConfirm={(receivingWalletId, date, received) => {
+          if (settling) void pay(settling.bill, settling.index, receivingWalletId, date, received);
         }}
         onCancel={() => {
           setSettling(null);
@@ -399,6 +465,25 @@ export function SharedExpensesPage() {
         }}
         onSubmit={createBill}
       />
+      <ConfirmDialog
+        open={confirmExtra.open}
+        busy={confirmExtra.busy}
+        title={t('split.deleteExtraTitle')}
+        body={t('split.deleteExtraBody', {
+          amount: money(confirmExtra.subject?.amount ?? 0),
+          note: confirmExtra.subject?.note ?? '',
+        })}
+        confirmLabel={t('split.deleteExtraConfirm')}
+        cancelLabel={t('split.deleteExtraKeep')}
+        onConfirm={() =>
+          void confirmExtra.run(async (tx) => {
+            await splitter.deleteExtra(tx);
+            toast.success(t('split.extraDeleted'));
+          })
+        }
+        onClose={confirmExtra.cancel}
+      />
+
       <ConfirmDialog
         open={confirmDelete.open}
         busy={confirmDelete.busy}

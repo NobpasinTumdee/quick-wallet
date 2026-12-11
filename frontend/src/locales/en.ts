@@ -982,6 +982,21 @@ export const en = {
     receiveInto: 'Receive into wallet',
     receiveIntoHint: 'Where this repayment actually arrives. It does not have to be the wallet that paid the bill.',
     repaymentDate: 'Received on',
+    amountReceived: 'Amount received',
+    amountReceivedHint: 'What actually arrived. Change it only if it differs from what was owed.',
+    extraPreview: 'Repayment {{owed}} + extra {{extra}} recorded as income',
+    shortWarning: 'Less than owed. The full share of {{owed}} will still be recorded as repaid — partial repayments are not supported.',
+    extraNote: 'Extra from {{name}} – {{bill}}',
+    paidWithExtraToast: '{{name}} repaid {{amount}} + extra {{extra}} into {{wallet}}.',
+    extraFailed: 'The repayment of {{amount}} is saved, but the extra {{extra}} was not recorded.',
+    extraFailedTitle: 'Extra not recorded',
+    tryAgain: 'Try again',
+    extraRecorded: 'Extra {{extra}} recorded as income.',
+    deleteExtraTitle: 'Delete the extra too?',
+    deleteExtraBody: 'This repayment came with an extra {{amount}} recorded as income ({{note}}). Delete that income too?',
+    deleteExtraConfirm: 'Delete extra',
+    deleteExtraKeep: 'Keep it',
+    extraDeleted: 'Extra income deleted.',
     /* ---- Editing a bill ----
        Only ever offered while nothing has been repaid: once money has come
        back there is an income row pinned to the share it came back against. */
