@@ -10351,6 +10351,12 @@ line.arate-zero {
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   box-shadow: var(--shadow-md);
   overflow: hidden;
+  /* `clip` trims the sheen like `hidden`, but is not a scroll container, so
+     the aspect ratio becomes a minimum: when the face's content is taller than
+     the ID-1 shape (always the case at phone widths, and on desktop once the
+     meter is there) the card grows instead of cutting off the meter and the
+     name / billing-cycle foot. Browsers without `clip` keep `hidden`. */
+  overflow: clip;
   text-align: left;
   color: inherit;
 }
@@ -19486,13 +19492,10 @@ table.data.tx-table tbody tr.tx-day-row:hover {
   gap: 1px;
 }
 
-/* A card carrying details may need more height than the ID-1 shape gives at
-   narrow widths. `clip` still trims the sheen like `hidden` did, but is not a
-   scroll container, so the box grows to its content instead of cutting the
-   meter and foot off. Browsers without `clip` keep `hidden`. */
+/* A card carrying details: slightly tighter rows. (It may still be taller
+   than the ID-1 shape; `.vcard` grows rather than clips.) */
 .vcard--details {
   gap: var(--space-3);
-  overflow: clip;
 }
 
 /* Card detail rows under the figures. */
