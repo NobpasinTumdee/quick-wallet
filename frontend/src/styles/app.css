@@ -19066,3 +19066,317 @@ table.data.tx-table tbody tr.tx-day-row:hover {
   align-self: flex-start;
   margin: 0 var(--space-2);
 }
+
+/* ==========================================================================
+   Wallet fields — copyable details on a wallet (account number, PromptPay,
+   card details). Rows on the Wallets / Cards pages, editor in the form.
+   Theme tokens only. Buttons are 44px wherever the pointer is a finger.
+   ========================================================================== */
+
+.wf-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  min-width: 0;
+}
+
+.wf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 36px;
+  padding: 2px 0;
+  font-size: var(--text-sm);
+}
+
+.wf-row + .wf-row {
+  border-top: 1px solid var(--divider);
+}
+
+.wf-row-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.wf-row-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.wf-row-text {
+  min-width: 0;
+  font-weight: var(--weight-semi);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.wf-row-text.is-masked {
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.wf-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.wf-icon-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
+.wf-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.wf-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.wf-icon-btn--danger:hover:not(:disabled) {
+  color: var(--negative);
+}
+
+@media (pointer: coarse) {
+  .wf-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Classic / desktop wallet card: the rows sit between the note and the foot. */
+.wallet-card > .wf-rows {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--divider);
+}
+
+/* New phone layout: the same inset as the detail rows above them. */
+:root.ui-mobile-v2 .wf-rows--v2 {
+  padding: 0 var(--space-4) var(--space-1);
+}
+
+:root.ui-mobile-v2 .wf-rows--v2 .wf-row:first-child {
+  border-top: 1px solid var(--divider);
+}
+
+/* ---- Editor (wallet form) ---- */
+
+.wf-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wf-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.wf-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.wf-edit-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 10.5em);
+  gap: var(--space-2);
+}
+
+.wf-edit-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wf-edit-value > .control {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.wf-edit-input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hidden in the input itself until it is focused or the eye is tapped. */
+.wf-edit-input.is-masked {
+  -webkit-text-security: disc;
+  letter-spacing: 0.08em;
+}
+
+.wf-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.wf-note--warn {
+  color: color-mix(in srgb, var(--warning) 60%, var(--text));
+}
+
+.wf-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.wf-switches,
+.wf-order {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.wf-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semi);
+  cursor: pointer;
+}
+
+.wf-switch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.wf-switch.is-on {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.wf-switch.is-on .wf-switch-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.wf-switch:focus-visible,
+.wf-preset:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+@media (pointer: coarse) {
+  .wf-switch {
+    min-height: 44px;
+  }
+}
+
+.wf-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wf-add-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+}
+
+.wf-add-count {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-normal);
+  color: var(--text-faint);
+}
+
+.wf-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.wf-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.wf-preset:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wf-preset--primary {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .wf-preset {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 360px) {
+  .wf-edit-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

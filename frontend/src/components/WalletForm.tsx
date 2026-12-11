@@ -2,10 +2,11 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ordinal } from '../lib/format';
+import { cleanFields, MAX_FIELDS, MAX_LABEL, MAX_VALUE, normalizeFields } from '../lib/walletFields';
 import { WALLET_BANKS, bankIconValue, bankLabel, isBankIcon } from '../lib/walletIcons';
 import { TranslationKey } from '../locales';
 import { useSettings } from '../state/SettingsContext';
-import { Wallet, WalletKind, WalletMode, WalletType } from '../types';
+import { Wallet, WalletField, WalletKind, WalletMode, WalletType } from '../types';
 import {
   Alert,
   Button,
@@ -19,6 +20,7 @@ import {
   decimalToInput,
   parseDecimal,
 } from './ui';
+import { WalletFieldsEditor } from './WalletFieldsEditor';
 
 /* `labelKey` rather than `label`: this array is built once at import time, so a
    translated string here would freeze in whatever language was active then. */
@@ -52,6 +54,8 @@ export interface WalletPayload {
   statementDate: number;
   dueDate: number;
   cashbackRate: number;
+  /** Always sent, so the server stores exactly the list on screen. */
+  fields: WalletField[];
 }
 
 /**
@@ -105,6 +109,7 @@ function initialState(
     statementDate: wallet?.statementDate ? String(wallet.statementDate) : '',
     dueDate: wallet?.dueDate ? String(wallet.dueDate) : '',
     cashbackRate: wallet?.cashbackRate ? String(wallet.cashbackRate) : '',
+    fields: normalizeFields(wallet?.fields),
   };
 }
 
@@ -197,10 +202,29 @@ export function WalletForm({
       return;
     }
 
+    const cleaned = cleanFields(form.fields);
+    if (cleaned.problem) {
+      const p = cleaned.problem;
+      const number = 'index' in p ? p.index + 1 : 0;
+      setLocalError(
+        p.code === 'tooMany'
+          ? t('walletFields.limitReached', { count: MAX_FIELDS })
+          : p.code === 'labelRequired'
+            ? t('walletFields.errLabelRequired', { number })
+            : p.code === 'labelTooLong'
+              ? t('walletFields.errLabelTooLong', { number, max: MAX_LABEL })
+              : p.code === 'valueTooLong'
+                ? t('walletFields.errValueTooLong', { number, max: MAX_VALUE })
+                : t('walletFields.errTooLong'),
+      );
+      return;
+    }
+
     setLocalError(null);
     try {
       await onSubmit({
         ...form,
+        fields: cleaned.fields,
         name: form.name.trim(),
         type: isCredit ? 'CREDIT' : 'CASH',
         // Back to the ledger's sign convention: debt is negative.
@@ -443,6 +467,14 @@ export function WalletForm({
             ))}
           </div>
         </Field>
+
+        <section className="span-2 wf-section" aria-labelledby="wf-section-title">
+          <div className="form-section-head">
+            <span className="section-label" id="wf-section-title">{t('walletFields.sectionTitle')}</span>
+            <p className="field-hint">{t('walletFields.sectionHint')}</p>
+          </div>
+          <WalletFieldsEditor fields={form.fields} onChange={(fields) => patch('fields', fields)} />
+        </section>
 
         <Field label={t('common.note')} className="span-2">
           <Textarea

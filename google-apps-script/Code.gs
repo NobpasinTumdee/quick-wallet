@@ -109,7 +109,15 @@ var SHEETS = {
       /* Percent, so 1.5 means 1.5% back. Purely informational — no cashback
          transaction is ever written automatically, because the issuer decides
          the real figure and a guess in the ledger is worse than no figure. */
-      { key: 'cashbackRate', header: 'Cashback Rate %', type: 'number' }
+      { key: 'cashbackRate', header: 'Cashback Rate %', type: 'number' },
+      /* User-defined copyable details (account number, PromptPay, card
+         details…) as JSON: {"v":1,"fields":[{id,label,value,kind,masked,show,copy}]}.
+         Text, so the JSON is stored exactly as written. Appended last for the
+         positional writes, and added to an existing sheet by
+         ensureColumns_('Wallets'). Read and written only through
+         walletFieldsOut_ / parseWalletFields_; returned only by the wallets.*
+         actions, never by the dashboard, widgets or the Data explorer. */
+      { key: 'fields', header: 'Fields', type: 'text' }
     ]
   },
   Transactions: {
@@ -2058,17 +2066,117 @@ function creditFieldsPatch_(body, resolvedType) {
   return patch;
 }
 
+/* -------------------------------------------------------------------------
+ * Wallet fields
+ * -------------------------------------------------------------------------
+ * Copyable details the user defines per wallet. Stored as JSON text in the
+ * Fields column. Plain text in the sheet, so they leave the server only in the
+ * wallets.* replies (to the signed-in owner) and are never logged.
+ * ------------------------------------------------------------------------- */
+
+var WALLET_FIELD_KINDS = ['text', 'account', 'name', 'phone', 'cardNumber', 'expiry', 'cvv', 'network'];
+var WALLET_FIELDS_MAX = 20;
+var WALLET_FIELD_LABEL_MAX = 40;
+var WALLET_FIELD_VALUE_MAX = 200;
+var WALLET_FIELDS_JSON_MAX = 8000;
+
+function walletFieldId_() {
+  return 'f_' + uuid_().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 8);
+}
+
+/** Validates a request's `fields` (an array, or {v, fields}) into the stored JSON text. */
+function parseWalletFields_(value) {
+  if (value === null || value === '') return '';
+  var list = value;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (err) { throw bad_('"fields" must be a list', 'BAD_FIELDS'); }
+  }
+  if (list && Object.prototype.toString.call(list) !== '[object Array]' && list.fields !== undefined) list = list.fields;
+  if (Object.prototype.toString.call(list) !== '[object Array]') throw bad_('"fields" must be a list', 'BAD_FIELDS');
+  if (list.length > WALLET_FIELDS_MAX) {
+    throw bad_('A wallet can have at most ' + WALLET_FIELDS_MAX + ' fields', 'TOO_MANY_FIELDS');
+  }
+  var seen = {};
+  var out = list.map(function (raw, i) {
+    raw = raw || {};
+    var label = str_(raw.label, 'fields[' + i + '].label', { max: WALLET_FIELD_LABEL_MAX });
+    var val = raw.value === null || raw.value === undefined ? '' : String(raw.value);
+    if (val.length > WALLET_FIELD_VALUE_MAX) {
+      throw bad_('"' + label + '" must be ' + WALLET_FIELD_VALUE_MAX + ' characters or fewer', 'FIELD_TOO_LONG');
+    }
+    var id = String(raw.id || '');
+    if (!/^f_[a-z0-9]{4,16}$/.test(id) || seen[id]) id = walletFieldId_();
+    seen[id] = true;
+    var kind = WALLET_FIELD_KINDS.indexOf(String(raw.kind)) !== -1 ? String(raw.kind) : 'text';
+    return {
+      id: id,
+      label: label,
+      value: val,
+      kind: kind,
+      masked: bool_(raw.masked, kind === 'cardNumber' || kind === 'cvv'),
+      show: bool_(raw.show, true),
+      copy: bool_(raw.copy, true)
+    };
+  });
+  if (!out.length) return '';
+  var json = JSON.stringify({ v: 1, fields: out });
+  if (json.length > WALLET_FIELDS_JSON_MAX) throw bad_('Wallet details are too long', 'FIELDS_TOO_LONG');
+  return json;
+}
+
+/** The stored cell as a list. Missing column, empty or broken JSON → []. Never throws. */
+function walletFieldsOut_(cell) {
+  if (!cell) return [];
+  try {
+    var parsed = JSON.parse(String(cell));
+    var list = Object.prototype.toString.call(parsed) === '[object Array]' ? parsed : parsed && parsed.fields;
+    if (Object.prototype.toString.call(list) !== '[object Array]') return [];
+    return list.filter(function (f) { return f && typeof f === 'object'; }).slice(0, WALLET_FIELDS_MAX).map(function (f) {
+      var kind = WALLET_FIELD_KINDS.indexOf(String(f.kind)) !== -1 ? String(f.kind) : 'text';
+      return {
+        id: String(f.id || ''),
+        label: String(f.label || ''),
+        value: f.value === null || f.value === undefined ? '' : String(f.value),
+        kind: kind,
+        masked: f.masked === undefined ? (kind === 'cardNumber' || kind === 'cvv') : f.masked === true,
+        show: f.show !== false,
+        copy: f.copy !== false
+      };
+    });
+  } catch (err) {
+    return [];
+  }
+}
+
+/** Adds `fields` to wallet entries from the stored rows (wallets.* replies only). */
+function withWalletFields_(userId, entries) {
+  var byId = {};
+  userRows_('Wallets', userId).forEach(function (w) { byId[w.id] = w.fields; });
+  return entries.map(function (w) {
+    w.fields = walletFieldsOut_(byId[w.id]);
+    return w;
+  });
+}
+
+/** ensureColumns_('Wallets'), checked at most once per 6 hours. */
+function ensureWalletColumns_() {
+  var cache = CacheService.getScriptCache();
+  if (cache.get('qw:cols:Wallets')) return;
+  ensureColumns_('Wallets');
+  cache.put('qw:cols:Wallets', '1', 6 * 60 * 60);
+}
+
 function walletsList_(user, query) {
   var includeArchived = bool_(query.includeArchived, false);
-  return computeWalletBalances_(user.id).filter(function (w) {
+  return withWalletFields_(user.id, computeWalletBalances_(user.id).filter(function (w) {
     return includeArchived || !w.archived;
-  });
+  }));
 }
 
 function walletsGet_(user, query) {
   var id = str_(query.id, 'id');
   ownedWallet_(user.id, id);
-  return computeWalletBalances_(user.id).filter(function (w) { return w.id === id; })[0];
+  return withWalletFields_(user.id, computeWalletBalances_(user.id).filter(function (w) { return w.id === id; }))[0];
 }
 
 /**
@@ -2123,13 +2231,16 @@ function walletsCreate_(user, body) {
     creditLimit: 0,
     statementDate: 0,
     dueDate: 0,
-    cashbackRate: 0
+    cashbackRate: 0,
+    fields: body.fields !== undefined ? parseWalletFields_(body.fields) : ''
   };
 
   var credit = creditFieldsPatch_(body, type);
   for (var field in credit) wallet[field] = credit[field];
 
+  ensureWalletColumns_();
   insertRow_('Wallets', wallet);
+  wallet.fields = walletFieldsOut_(wallet.fields);
   return wallet;
 }
 
@@ -2151,6 +2262,8 @@ function walletsUpdate_(user, query, body) {
   }
   if (body.note !== undefined) patch.note = str_(body.note, 'note', { required: false, max: 300 });
   if (body.archived !== undefined) patch.archived = bool_(body.archived);
+  /* Only when sent: a client that predates fields leaves them as they are. */
+  if (body.fields !== undefined) patch.fields = parseWalletFields_(body.fields);
 
   /* ---- Cash <-> credit ----
      Unlike `mode` below this is not locked once the wallet has records, and
@@ -2203,8 +2316,10 @@ function walletsUpdate_(user, query, body) {
     }
   }
 
+  ensureWalletColumns_();
   var updated = updateRow_('Wallets', existing.id, patch);
   delete updated._row;
+  updated.fields = walletFieldsOut_(updated.fields);
   // Never hand back an empty `type` — a legacy row that this edit did not touch
   // still has one, and the client should not have to re-derive it.
   updated.type = walletType_(updated);
@@ -5675,6 +5790,8 @@ function analyticsRawData_(user, query) {
   var columns = [];
   def.columns.forEach(function (col) {
     if (col.key === 'userId') return;
+    /* Wallet details (account and card numbers) are never explorer data. */
+    if (sheetName === 'Wallets' && col.key === 'fields') return;
     var kind = rawColumnKind_(col.type);
     if (!kind) return;
     columns.push({ key: col.key, kind: kind, header: col.header });
@@ -8500,6 +8617,85 @@ function testNotesRoundTrip() {
   Logger.log(failures.length
     ? 'ROUND TRIP FAILURES:\n - ' + failures.join('\n - ')
     : 'All ' + samples.length + ' samples round-tripped exactly.');
+  return failures;
+}
+
+/**
+ * End-to-end check of wallet fields on the real sheet. Run from the editor
+ * after redeploying, then View → Logs. Uses the first active user, creates a
+ * temporary wallet "QW TEST fields …", and deletes it again whatever happens.
+ * Logs only labels and pass/fail, never the stored values.
+ */
+function testWalletFieldsRoundTrip() {
+  var user = readTable_('Users').filter(function (u) { return u.active !== false; })[0];
+  if (!user) { Logger.log('testWalletFieldsRoundTrip: no active user'); return; }
+  ensureColumns_('Wallets');
+  var samples = [
+    ['Formula', '=1+1', 'text'],
+    ['Phone', '+66812345678', 'phone'],
+    ['Leading zeros', '007', 'account'],
+    ['Expiry', '12/28', 'expiry'],
+    ['ไทย', 'บัญชีออมทรัพย์ สาขาสยาม', 'text'],
+    ['Quotes', 'He said "hi" & it\'s \'ok\'', 'text'],
+    ['Emoji', '💳 🏦 ✅', 'name'],
+    ['Apostrophe', "'starts with apostrophe", 'text'],
+    ['Card', '4111111111111111', 'cardNumber']
+  ];
+  var sent = samples.map(function (s) {
+    return { label: s[0], value: s[1], kind: s[2], masked: s[2] === 'cardNumber', show: true, copy: true };
+  });
+  var failures = [];
+  var check = function (label, ok) { if (!ok) failures.push(label); };
+  var wallet = null;
+  try {
+    wallet = walletsCreate_(user, { name: 'QW TEST fields ' + Date.now(), kind: 'bank', fields: sent });
+    check('create returns every field', wallet.fields.length === samples.length);
+    var compare = function (stage) {
+      invalidate_('Wallets');
+      var back = walletsGet_(user, { id: wallet.id });
+      var got = back && back.fields ? back.fields : [];
+      check(stage + ': field count', got.length === samples.length);
+      samples.forEach(function (s, i) {
+        var f = got[i] || {};
+        check(stage + ': ' + s[0] + ' value', f.value === s[1]);
+        check(stage + ': ' + s[0] + ' label', f.label === s[0]);
+        check(stage + ': ' + s[0] + ' kind', f.kind === s[2]);
+        check(stage + ': ' + s[0] + ' id', /^f_[a-z0-9]{4,16}$/.test(String(f.id)));
+      });
+      check(stage + ': card masked', (got[8] || {}).masked === true);
+      return got;
+    };
+    var first = compare('after create');
+    // An update that does not mention fields (an older client) must keep them.
+    walletsUpdate_(user, { id: wallet.id }, { note: 'renamed note' });
+    var kept = compare('after update without fields');
+    check('ids stable across updates', first.map(function (f) { return f.id; }).join() ===
+      kept.map(function (f) { return f.id; }).join());
+    // Bad JSON in the cell reads as no fields, never an error.
+    updateRow_('Wallets', wallet.id, { fields: '{not json' });
+    invalidate_('Wallets');
+    check('broken JSON reads as []', walletsGet_(user, { id: wallet.id }).fields.length === 0);
+    // Clearing.
+    walletsUpdate_(user, { id: wallet.id }, { fields: [] });
+    invalidate_('Wallets');
+    check('cleared', walletsGet_(user, { id: wallet.id }).fields.length === 0);
+    // Limits.
+    var tooMany = [];
+    for (var i = 0; i <= WALLET_FIELDS_MAX; i += 1) tooMany.push({ label: 'F' + i, value: 'x' });
+    var refused = false;
+    try { walletsUpdate_(user, { id: wallet.id }, { fields: tooMany }); } catch (err) { refused = true; }
+    check('more than ' + WALLET_FIELDS_MAX + ' fields refused', refused);
+    // Never in the Data explorer.
+    var raw = analyticsRawData_(user, { source: 'wallets' });
+    check('explorer has no fields column', !raw.columns.some(function (c) { return c.key === 'fields'; }));
+  } catch (err) {
+    failures.push('threw: ' + err.message);
+  } finally {
+    if (wallet) deleteRow_('Wallets', wallet.id);
+  }
+  Logger.log(failures.length
+    ? 'WALLET FIELDS FAILURES:\n - ' + failures.join('\n - ')
+    : 'Wallet fields: all checks passed (' + samples.length + ' tricky values round-tripped exactly; temp wallet deleted).');
   return failures;
 }
 

@@ -102,9 +102,26 @@ function trace(path: string, action: string, ms: number, payload: unknown, error
     'color:#888',
   );
   if (error) console.error(error);
-  else console.log(payload);
+  else console.log(redactWalletFields(payload));
   console.groupEnd();
   /* eslint-enable no-console */
+}
+
+/**
+ * Wallet `fields` (account and card numbers) never reach the console, even
+ * with tracing on: every `fields` array on a wallet-shaped object is replaced.
+ */
+function redactWalletFields(payload: unknown): unknown {
+  const scrub = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(scrub);
+    if (!value || typeof value !== 'object') return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = key === 'fields' && Array.isArray(inner) ? `[${inner.length} field(s) redacted]` : scrub(inner);
+    }
+    return out;
+  };
+  return scrub(payload);
 }
 
 if (typeof window !== 'undefined') {

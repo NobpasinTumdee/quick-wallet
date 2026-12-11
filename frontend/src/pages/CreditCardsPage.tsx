@@ -22,6 +22,7 @@ import { Icon } from '../components/Icon';
 import { InstallmentForm, InstallmentPayload } from '../components/InstallmentForm';
 import { PayBillForm, PayBillPayload } from '../components/PayBillForm';
 import { VirtualCard } from '../components/VirtualCard';
+import { warnIfServerDroppedFields } from '../components/WalletFieldsEditor';
 import { WalletForm, WalletPayload } from '../components/WalletForm';
 import { Alert, Badge, Button, Card, EmptyState, RefreshButton } from '../components/ui';
 import { CardState, utilizationTone } from '../lib/creditMath';
@@ -60,7 +61,7 @@ export function CreditCardsPage() {
       : credit.wallets.create(payload);
     setFormOpen(false);
     setEditing(undefined);
-    pending.catch(() => undefined);
+    pending.then((reply) => warnIfServerDroppedFields(payload.fields, reply, t)).catch(() => undefined);
     return Promise.resolve();
   }
 

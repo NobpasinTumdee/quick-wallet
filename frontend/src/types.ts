@@ -109,6 +109,39 @@ export interface Wallet {
   dueDate: number;
   /** Percent: 1.5 means 1.5% back. Informational only — never auto-posted. */
   cashbackRate: number;
+
+  /**
+   * Copyable details the user keeps on the wallet (Wallets `Fields` column).
+   * Only the wallets.* replies carry it, and an older server sends none, so
+   * it is optional: read it through normalizeFields() in lib/walletFields.
+   */
+  fields?: WalletField[];
+}
+
+export type WalletFieldKind =
+  | 'text'
+  | 'account'
+  | 'name'
+  | 'phone'
+  | 'cardNumber'
+  | 'expiry'
+  | 'cvv'
+  | 'network';
+
+/** One wallet field. Array order is display order. */
+export interface WalletField {
+  /** Stable random id, `f_…`. */
+  id: string;
+  label: string;
+  value: string;
+  /** Drives formatting and keyboard hints only. */
+  kind: WalletFieldKind;
+  /** Shown as dots until revealed. */
+  masked: boolean;
+  /** Shown on the wallet card (the form always lists it). */
+  show: boolean;
+  /** Offers a copy button. */
+  copy: boolean;
 }
 
 export interface WalletBalance extends Wallet {

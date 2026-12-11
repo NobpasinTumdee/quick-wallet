@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { PasswordConfirmModal } from '../components/PasswordConfirmModal';
 import { WalletIconRenderer } from '../components/WalletIconRenderer';
 import { WalletForm, WalletPayload } from '../components/WalletForm';
+import { WalletFieldRows } from '../components/WalletFieldRows';
+import { warnIfServerDroppedFields } from '../components/WalletFieldsEditor';
 import { Icon } from '../components/Icon';
 import { TileAmount } from '../components/TileAmount';
 import { Alert, Badge, Button, Card, EmptyState, RefreshButton } from '../components/ui';
@@ -38,7 +40,7 @@ export function WalletsPage() {
     const pending = editing ? wallets.update(editing.id, payload) : wallets.create(payload);
     setFormOpen(false);
     setEditing(undefined);
-    pending.catch(() => undefined);
+    pending.then((reply) => warnIfServerDroppedFields(payload.fields, reply, t)).catch(() => undefined);
     return Promise.resolve();
   }
 
@@ -227,6 +229,8 @@ export function WalletsPage() {
         </div>
       </dl>
 
+      <WalletFieldRows fields={wallet.fields} className="wf-rows--v2" />
+
       {/* Edit and Archive side by side; Delete apart, as a quieter outlined
           icon, so it is not the button a thumb lands on by accident. Same
           handlers and the same confirmation as the classic card. */}
@@ -303,6 +307,8 @@ export function WalletsPage() {
       </div>
 
       {wallet.note && <p className="wallet-card-note truncate">{wallet.note}</p>}
+
+      <WalletFieldRows fields={wallet.fields} />
 
       <footer className="wallet-card-foot">
         <span className="section-label">
