@@ -1,10 +1,11 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import '../components/calendar/calendar.css';
 import { DaySheet } from '../components/calendar/DaySheet';
 import { EventForm } from '../components/calendar/EventForm';
+import { FilterSheet } from '../components/calendar/FilterSheet';
 import { YearView } from '../components/calendar/YearView';
 import { type CellFormat, MonthView } from '../components/calendar/MonthView';
 import { TimeGrid } from '../components/calendar/TimeGrid';
@@ -27,6 +28,7 @@ import {
   firstOfPeriod,
   inRange,
   isKey,
+  lastOfPeriod,
   localeWeekStart,
   monthGrid,
   periodOf,
@@ -34,14 +36,17 @@ import {
   weekRange,
   yearRange,
 } from '../lib/calendar/dates';
-import { dayOf, monthSummary, rangeSummary } from '../lib/calendar/dayIndex';
+import { dayOf, monthSummary, rangeCounts, rangeSummary } from '../lib/calendar/dayIndex';
+import { CALENDAR_SOURCES, type CalendarSource, DEFAULT_SOURCE_ON } from '../lib/calendar/items';
 import {
   CALENDAR_SYNC_FORMAT,
   type CalendarView,
+  type WeekStartPref,
   type YearMetric,
   isCalendarView,
   readLocalView,
   sourcesOn,
+  withSource,
   writeLocalView,
 } from '../lib/calendar/prefs';
 import { hashParam } from '../lib/router';
@@ -120,6 +125,13 @@ export default function CalendarPage({
   const { layout: prefs, save: savePrefs } = useSyncedLayout(CALENDAR_SYNC_FORMAT, user?.id);
   const metric = prefs.yearMetric;
   const setMetric = useCallback((next: YearMetric) => savePrefs({ ...prefs, yearMetric: next }), [prefs, savePrefs]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const toggleSource = useCallback(
+    (source: CalendarSource, value: boolean) => savePrefs(withSource(prefs, source, value)),
+    [prefs, savePrefs],
+  );
+  const resetSources = useCallback(() => savePrefs({ ...prefs, sources: {} }), [prefs, savePrefs]);
+  const setWeekStartPref = useCallback((value: WeekStartPref) => savePrefs({ ...prefs, weekStart: value }), [prefs, savePrefs]);
   /* A click on an empty half-hour in Week or Day: a new event there. */
   const [slotAdd, setSlotAdd] = useState<{ date: DateKey; start: string } | null>(null);
   const weekStart: WeekStart = prefs.weekStart === 'auto' ? localeWeekStart(locale) : prefs.weekStart;
@@ -155,6 +167,14 @@ export default function CalendarPage({
     () => (view === 'month' ? monthSummary(data.index, shownPeriod, today) : rangeSummary(data.index, range, today)),
     [view, data.index, shownPeriod, range, today],
   );
+  /* The counts cover what the title names: the month itself in Month view, not the grid's spill-over days. */
+  const countRange = useMemo<DateRange>(
+    () => (view === 'month' ? { start: firstOfPeriod(shownPeriod), end: lastOfPeriod(shownPeriod) } : range),
+    [view, shownPeriod, range],
+  );
+  const counts = useMemo(() => rangeCounts(data.index, countRange), [data.index, countRange]);
+  const shownSources = CALENDAR_SOURCES.filter((source) => on[source]).length;
+  const filtersChanged = CALENDAR_SOURCES.some((source) => on[source] !== DEFAULT_SOURCE_ON[source]);
   const truncated = view === 'month' ? data.truncated.has(shownPeriod) : periodsIn(range).some((each) => data.truncated.has(each));
 
   useEffect(() => writeAddress(view, anchor), [view, anchor]);
@@ -360,6 +380,19 @@ export default function CalendarPage({
         </div>
         <div className="cal-views">
           <Segmented<CalendarView> value={view} options={viewOptions} onChange={setView} ariaLabel={t('calendar.views')} />
+          <button
+            type="button"
+            className={cx('cal-filter-button', filtersChanged && 'is-changed')}
+            aria-haspopup="dialog"
+            aria-label={
+              t('calendar.filtersButton', { shown: shownSources, total: CALENDAR_SOURCES.length }) +
+              (filtersChanged ? `, ${t('calendar.filtersChanged')}` : '')
+            }
+            title={t('calendar.filters')}
+            onClick={() => setFiltersOpen(true)}
+          >
+            <Icon icon={SlidersHorizontal} size="sm" />
+          </button>
         </div>
       </div>
 
@@ -533,6 +566,20 @@ export default function CalendarPage({
           setSlotAdd(null);
           inboxWrites.create({ text: saved.text, amount: 0, dueDate: saved.dueDate, type: 'note' }).catch(() => undefined);
         }}
+      />
+
+      <FilterSheet
+        open={filtersOpen}
+        on={on}
+        counts={counts}
+        rangeLabel={t(
+          view === 'year' ? 'calendar.rangeYear' : view === 'week' ? 'calendar.rangeWeek' : view === 'day' ? 'calendar.rangeDay' : 'calendar.rangeMonth',
+        )}
+        weekStart={prefs.weekStart}
+        onToggle={toggleSource}
+        onReset={resetSources}
+        onWeekStart={setWeekStartPref}
+        onClose={() => setFiltersOpen(false)}
       />
 
       <MonthSheet

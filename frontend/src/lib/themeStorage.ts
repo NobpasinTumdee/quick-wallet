@@ -1,3 +1,4 @@
+import { readableOnAccent } from './accentContrast';
 import { ensureFontLoaded, fontOption } from './fonts';
 import { Settings, ThemeName } from '../types';
 
@@ -223,7 +224,13 @@ export function applyTheme(settings: Painted): void {
       if (key.startsWith('--')) root.style.setProperty(key, value);
     }
   }
-  if (settings.accent) root.style.setProperty('--accent', settings.accent);
+  if (settings.accent) {
+    root.style.setProperty('--accent', settings.accent);
+    /* The theme's text-on-accent was picked for its own accent; keep 4.5:1 on this one. */
+    const themeContrast = getComputedStyle(root).getPropertyValue('--accent-contrast').trim();
+    const readable = readableOnAccent(settings.accent, themeContrast);
+    if (readable) root.style.setProperty('--accent-contrast', readable);
+  }
 
   /* After cssText is cleared, so switching palette cannot drop the typeface —
      the font is independent of the palette and outlives it. */

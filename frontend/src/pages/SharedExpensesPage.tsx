@@ -36,6 +36,7 @@ import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
 import { BillSplit } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useConfirm } from '../hooks/useConfirm';
+import { useFocusTarget } from '../hooks/useFocusTarget';
 import { extraCategory, extraRef } from '../lib/splitOverpay';
 import { ShareStatus, billTotals, planPayment, shareState } from '../lib/splitShares';
 import { Transaction } from '../types';
@@ -67,6 +68,8 @@ function newClientId(): string {
 }
 
 export function SharedExpensesPage() {
+  /* `?focus=<id>` from the calendar: scroll to the item and flash it. */
+  useFocusTarget();
   const { t } = useTranslation();
   const money = useMoneyFormatter();
   const { settings } = useSettings();
@@ -246,7 +249,7 @@ export function SharedExpensesPage() {
     const totals = billTotals(shares);
 
     return (
-      <article key={bill.id} className={cx('split-card', isSettled && 'is-settled')}>
+      <article key={bill.id} data-focus-id={bill.id} className={cx('split-card', isSettled && 'is-settled')}>
         <header className="split-card-head">
           <div className="stack" style={{ gap: 2, minWidth: 0 }}>
             <span className="split-card-title truncate">{bill.title}</span>

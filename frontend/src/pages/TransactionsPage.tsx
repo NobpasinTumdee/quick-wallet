@@ -90,6 +90,9 @@ function useGroupByDay(): [boolean, (on: boolean) => void] {
   return [on, set];
 }
 
+/** Rows a `period` request returns (Code.gs `transactionsList_` default). */
+const SERVER_ROW_LIMIT = 500;
+
 export function TransactionsPage({ period }: { period: string }) {
   const favourites = useOptionalFavourites();
   const { t } = useTranslation();
@@ -107,9 +110,28 @@ export function TransactionsPage({ period }: { period: string }) {
      mint a new cache key and a fresh 1–3s round trip each time. */
   const scope = useMemo(() => fetchScope(filters, period), [filters, period]);
   const transactions = useExcelDB<Transaction>('transactions', scope);
+  /* The server returns the newest `limit` rows (500 by default) and no count: a full page may be cut short. */
+  const rowLimit = typeof scope.limit === 'number' ? scope.limit : SERVER_ROW_LIMIT;
+  const truncated = !transactions.initialLoading && transactions.items.length >= rowLimit;
 
   const [editing, setEditing] = useState<Transaction | undefined>();
   const [formOpen, setFormOpen] = useState(false);
+  /* The form focuses its first field as it opens, so the dialog's own "back to the opener" lands on a field
+     that is gone by close time. Remember the real opener here and hand focus back if it fell to the page. */
+  const formOpener = useRef<HTMLElement | null>(null);
+  const rememberOpener = () => {
+    const active = document.activeElement;
+    formOpener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  };
+  const restoreOpener = () => {
+    const opener = formOpener.current;
+    formOpener.current = null;
+    window.setTimeout(() => {
+      if (!opener || !document.contains(opener)) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      opener.focus({ preventScroll: true });
+    }, 0);
+  };
 
   const money = useMoneyFormatter();
   const walletName = (id: string) => wallets.items.find((w) => w.id === id)?.name ?? '—';
@@ -202,8 +224,10 @@ export function TransactionsPage({ period }: { period: string }) {
   }, []);
 
   const onEdit = useCallback((tx: Transaction) => {
+    rememberOpener();
     setEditing(tx);
     setFormOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /**
@@ -220,6 +244,7 @@ export function TransactionsPage({ period }: { period: string }) {
 
     setFormOpen(false);
     setEditing(undefined);
+    restoreOpener();
 
     // Swallow here: the failure is reported by the toast + rollback.
     pending.catch(() => undefined);
@@ -274,6 +299,7 @@ export function TransactionsPage({ period }: { period: string }) {
   }
 
   const openNew = () => {
+    rememberOpener();
     setEditing(undefined);
     setFormOpen(true);
   };
@@ -390,6 +416,8 @@ export function TransactionsPage({ period }: { period: string }) {
           />
         </Card>
       )}
+
+      {truncated && <p className="tx-truncated">{t('activity.truncated', { count: rowLimit })}</p>}
 
       <Card padded={false} className={mobileV2 ? 'tx-card-v2' : undefined}>
         {transactions.mutationError && (
@@ -583,6 +611,7 @@ export function TransactionsPage({ period }: { period: string }) {
           setFormOpen(false);
           setEditing(undefined);
           transactions.clearMutationError();
+          restoreOpener();
         }}
         onSubmit={save}
       />

@@ -446,6 +446,7 @@ export const en = {
     filterAllTypes: 'All types',
     filterAllWallets: 'All wallets',
     header: 'Activity · {{range}}',
+    truncated: 'Showing the latest {{count}} transactions. Narrow the dates to see older ones; totals here count only these.',
     totals: '{{income}} in · {{expense}} out · net {{net}}',
     rangeStart: 'the start',
     rangeToday: 'today',
@@ -615,6 +616,8 @@ export const en = {
 
     title: 'Recurring',
     subscriptions: 'Subscriptions',
+    subscriptionsLede:
+      'Bills you pay on a cycle. Nothing is charged automatically — confirm a payment and it records the expense, then moves to the next cycle.',
     refresh: 'Refresh subscriptions',
     newSubscription: 'New subscription',
     committedMonthly: 'Committed each month',

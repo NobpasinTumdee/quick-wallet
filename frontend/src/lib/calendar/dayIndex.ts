@@ -140,3 +140,15 @@ export function monthSummary(index: DayIndex, period: string, today: DateKey): M
 }
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/** Items per source over a range (every source the index holds; a source that is off is not loaded, so it has none). */
+export function rangeCounts(index: DayIndex, range: DateRange): Partial<Record<CalendarSource, number>> {
+  const out: Partial<Record<CalendarSource, number>> = {};
+  for (const [key, day] of index) {
+    if (key < range.start || key > range.end) continue;
+    for (const [source, count] of Object.entries(day.counts) as [CalendarSource, number][]) {
+      out[source] = (out[source] ?? 0) + count;
+    }
+  }
+  return out;
+}

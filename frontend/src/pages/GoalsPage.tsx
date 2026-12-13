@@ -36,6 +36,7 @@ import { useGoalFilters } from '../hooks/useGoalFilters';
 import { useGoals } from '../hooks/useGoals';
 import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { useStoredBoolean, useStoredNumber } from '../hooks/useStoredBoolean';
+import { useFocusTarget } from '../hooks/useFocusTarget';
 import { allocationSummary } from '../lib/goalMath';
 import { GoalRow } from '../lib/goalFilters';
 import { cx, formatPercent, todayKey } from '../lib/format';
@@ -83,6 +84,8 @@ interface FundTarget {
 const WIDE_QUERY = '(min-width: 1100px)';
 
 export function GoalsPage() {
+  /* `?focus=<id>` from the calendar: scroll to the item and flash it. */
+  useFocusTarget();
   const { t } = useTranslation();
   const money = useMoneyFormatter();
   const { settings } = useSettings();

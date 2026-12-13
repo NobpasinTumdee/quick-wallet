@@ -14,6 +14,7 @@ import { useMoneyFormatter } from '../state/SettingsContext';
 import { Debt } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useConfirm } from '../hooks/useConfirm';
+import { useFocusTarget } from '../hooks/useFocusTarget';
 import { DebtSkeleton } from '../components/skeleton/pageSkeletons';
 
 /**
@@ -40,6 +41,8 @@ import { DebtSkeleton } from '../components/skeleton/pageSkeletons';
  * It gets the only red, at the top, before the list.
  */
 export function DebtManagerPage() {
+  /* `?focus=<id>` from the calendar: scroll to the item and flash it. */
+  useFocusTarget();
   const { t } = useTranslation();
   const money = useMoneyFormatter();
   const debts = useDebtManager();
@@ -242,7 +245,7 @@ function DebtCard({
   const payoff = payoffEstimate(debt);
 
   return (
-    <article className={cx('debt-card', debt.settled && 'is-settled', payoff.neverAmortises && 'is-alarming')}>
+    <article data-focus-id={debt.id} className={cx('debt-card', debt.settled && 'is-settled', payoff.neverAmortises && 'is-alarming')}>
       <header className="debt-card-head">
         <div className="debt-card-identity">
           <span className="debt-card-mark" aria-hidden="true">

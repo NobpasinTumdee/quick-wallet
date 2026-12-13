@@ -155,7 +155,7 @@ export function DaySheet({
   function leaveTo(target: { route: Route; query?: Record<string, string> }, entry: CalendarItem) {
     onClose();
     const go = () => {
-      if (target.route === 'planning') openPlanning(entry.ref.parentId ?? null);
+      if (target.route === 'planning') openPlanning(entry.ref.parentId ?? null, entry.ref.kind === 'planItem' ? entry.ref.id : null);
       else openRoute(target.route, target.query);
     };
     window.setTimeout(() => whenHistorySettled(go), 0);

@@ -29,6 +29,7 @@ import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
 import { Subscription, WalletBalance } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useConfirm } from '../hooks/useConfirm';
+import { useFocusTarget } from '../hooks/useFocusTarget';
 import { RecurringSkeleton } from '../components/skeleton/pageSkeletons';
 
 type Bucket = 'due' | 'soon' | 'later';
@@ -77,6 +78,8 @@ function relativeLabel(days: number, t: TFunction): string {
 }
 
 export function SubscriptionsPage({ onNavigate }: { onNavigate?: (route: Route) => void }) {
+  /* `?focus=<id>` from the calendar: scroll to the item and flash it. */
+  useFocusTarget();
   const { t } = useTranslation();
   const { settings } = useSettings();
   const money = useMoneyFormatter();
@@ -170,10 +173,7 @@ export function SubscriptionsPage({ onNavigate }: { onNavigate?: (route: Route) 
         <div className="stack" style={{ gap: 4 }}>
           <span className="section-label">{t('recurring.title')}</span>
           <h1 className="page-title">{t('recurring.subscriptions')}</h1>
-          <p className="page-lede">
-            Bills you pay on a cycle. Nothing is charged automatically — confirm a payment and it
-            records the expense, then moves to the next cycle.
-          </p>
+          <p className="page-lede">{t('recurring.subscriptionsLede')}</p>
         </div>
         <div className="cluster">
           <RefreshButton
@@ -289,6 +289,7 @@ export function SubscriptionsPage({ onNavigate }: { onNavigate?: (route: Route) 
                     return (
                       <article
                         key={subscription.id}
+                        data-focus-id={subscription.id}
                         className={cx('sub-card', pending && 'is-pending')}
                       >
                         <span className="sub-rail" aria-hidden="true" />

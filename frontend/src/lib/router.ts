@@ -133,8 +133,9 @@ export function useHashParam(name: string): string | null {
 }
 
 /** Opens Planning: the project list, or one project's board. */
-export function openPlanning(projectId: string | null): void {
-  const target = projectId ? `#/planning?project=${encodeURIComponent(projectId)}` : '#/planning';
+export function openPlanning(projectId: string | null, cardId?: string | null): void {
+  const card = projectId && cardId ? `&card=${encodeURIComponent(cardId)}` : '';
+  const target = projectId ? `#/planning?project=${encodeURIComponent(projectId)}${card}` : '#/planning';
   if (window.location.hash === target) return;
   lastNavigateAt = performance.now();
   window.location.hash = target;

@@ -30,12 +30,15 @@ import { Alert, Badge, Button, Card, EmptyState, RefreshButton } from '../compon
 import { CardState, utilizationTone } from '../lib/creditMath';
 import { cx, formatDate, formatPercent } from '../lib/format';
 import { useCreditCards } from '../hooks/useCreditCards';
+import { useFocusTarget } from '../hooks/useFocusTarget';
 import { toast } from '../lib/toast';
 import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
 import { WalletBalance } from '../types';
 import { CardsSkeleton } from '../components/skeleton/pageSkeletons';
 
 export function CreditCardsPage() {
+  /* `?focus=<id>` from the calendar: scroll to the item and flash it. */
+  useFocusTarget();
   const { t } = useTranslation();
   const money = useMoneyFormatter();
   const { settings } = useSettings();
@@ -121,7 +124,7 @@ export function CreditCardsPage() {
     const noCycle = wallet.statementDate < 1 || wallet.dueDate < 1;
 
     return (
-      <article key={wallet.id} className="credit-panel">
+      <article key={wallet.id} data-focus-id={wallet.id} className="credit-panel">
         <VirtualCard card={card} />
 
         <div className="credit-detail">

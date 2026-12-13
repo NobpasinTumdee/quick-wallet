@@ -137,6 +137,26 @@ export const calendarEn = {
 
   // Week and Day: click an empty slot
   addEventAt: 'Add an event at {{time}}',
+
+  // Filters and legend
+  filters: 'Filters',
+  filtersButton: 'Filters: {{shown}} of {{total}} shown',
+  filtersChanged: 'changed',
+  filtersShow: 'Show on the calendar ({{range}})',
+  filterCount_one: '{{count}} item',
+  filterCount_other: '{{count}} items',
+  filterHidden: 'Hidden',
+  filtersNote: 'Hidden sources are not loaded. Income and expense totals always count every transaction, like Activity.',
+  filtersReset: 'Reset',
+  filtersDone: 'Done',
+  rangeMonth: 'this month',
+  rangeWeek: 'this week',
+  rangeDay: 'this day',
+  rangeYear: 'this year',
+  weekStartsOn: 'Week starts on',
+  weekStartAuto: 'Automatic',
+  weekStartSunday: 'Sunday',
+  weekStartMonday: 'Monday',
 };
 
 export const calendarTh: Record<keyof typeof calendarEn, string> = {
@@ -269,6 +289,26 @@ export const calendarTh: Record<keyof typeof calendarEn, string> = {
 
   // Week and Day: click an empty slot
   addEventAt: 'เพิ่มนัดหมายเวลา {{time}}',
+
+  // Filters and legend
+  filters: 'ตัวกรอง',
+  filtersButton: 'ตัวกรอง: แสดง {{shown}} จาก {{total}}',
+  filtersChanged: 'มีการเปลี่ยน',
+  filtersShow: 'แสดงในปฏิทิน ({{range}})',
+  filterCount_one: '{{count}} รายการ',
+  filterCount_other: '{{count}} รายการ',
+  filterHidden: 'ซ่อนอยู่',
+  filtersNote: 'แหล่งที่ซ่อนจะไม่ถูกโหลด ยอดรายรับและรายจ่ายรวมทุกธุรกรรมเสมอ เหมือนหน้ารายการ',
+  filtersReset: 'คืนค่าเดิม',
+  filtersDone: 'เสร็จ',
+  rangeMonth: 'เดือนนี้',
+  rangeWeek: 'สัปดาห์นี้',
+  rangeDay: 'วันนี้',
+  rangeYear: 'ปีนี้',
+  weekStartsOn: 'สัปดาห์เริ่มวัน',
+  weekStartAuto: 'อัตโนมัติ',
+  weekStartSunday: 'อาทิตย์',
+  weekStartMonday: 'จันทร์',
 };
 
 let registered = false;

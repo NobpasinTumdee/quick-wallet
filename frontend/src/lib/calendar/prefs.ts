@@ -114,3 +114,11 @@ export const CALENDAR_SYNC_FORMAT: SyncedLayoutFormat<CalendarPrefs> = {
   fromRemote: (pref: RemotePref) => ({ ...sanitizeCalendarPrefs(pref.value), updatedAt: pref.updatedAt }),
   serialize: serializeCalendarPrefs,
 };
+
+/** A source switched on or off. Only differences from the defaults are kept, so a new default reaches whoever never changed it. */
+export function withSource(prefs: CalendarPrefs, source: CalendarSource, value: boolean): CalendarPrefs {
+  const sources = { ...prefs.sources };
+  if (value === DEFAULT_SOURCE_ON[source]) delete sources[source];
+  else sources[source] = value;
+  return { ...prefs, sources };
+}

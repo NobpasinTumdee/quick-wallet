@@ -435,6 +435,7 @@ export const th: TranslationSchema = {
     filterAllTypes: 'ทุกประเภท',
     filterAllWallets: 'ทุกกระเป๋าเงิน',
     header: 'รายการ · {{range}}',
+    truncated: 'แสดง {{count}} รายการล่าสุด เลือกช่วงวันที่ให้แคบลงเพื่อดูรายการที่เก่ากว่า ยอดรวมในหน้านี้นับเฉพาะรายการที่แสดง',
     totals: 'รับ {{income}} · จ่าย {{expense}} · สุทธิ {{net}}',
     rangeStart: 'เริ่มต้น',
     rangeToday: 'วันนี้',
@@ -599,6 +600,8 @@ export const th: TranslationSchema = {
 
     title: 'รายจ่ายประจำ',
     subscriptions: 'รายการสมัครใช้บริการ',
+    subscriptionsLede:
+      'บิลที่จ่ายเป็นรอบ ไม่มีการตัดเงินอัตโนมัติ เมื่อยืนยันการจ่าย ระบบจะบันทึกเป็นรายจ่ายแล้วเลื่อนไปรอบถัดไป',
     refresh: 'รีเฟรชรายจ่ายประจำ',
     newSubscription: 'เพิ่มรายจ่ายประจำ',
     committedMonthly: 'ภาระผูกพันต่อเดือน',

@@ -324,3 +324,38 @@ test('heatmap: quartile levels by size, empty days left out, net keeps its sign'
   const income = buildHeatmap(index, range, 'income');
   assert.deepEqual([...income.days.keys()], ['2026-03-01']);
 });
+
+/* ---- step 5 ---- */
+
+test('filters: only changes from the defaults are stored; counts cover the range', async () => {
+  const { rangeCounts } = await import('../src/lib/calendar/dayIndex.ts');
+  let p = prefs.defaultCalendarPrefs();
+  p = prefs.withSource(p, 'note', false);
+  p = prefs.withSource(p, 'investment', true);
+  assert.deepEqual(p.sources, { note: false, investment: true });
+  p = prefs.withSource(p, 'note', true);
+  p = prefs.withSource(p, 'investment', false);
+  assert.deepEqual(p.sources, {});
+  assert.equal(prefs.sourcesOn(p).investment, false);
+
+  const range = { start: '2026-03-01', end: '2026-03-31' };
+  const rows = [tx('a', '2026-03-02', 'expense', 5), tx('b', '2026-03-03', 'income', 9), tx('c', '2026-04-01', 'expense', 1)];
+  const index = buildDayIndex(rows, [], { start: '2026-02-23', end: '2026-04-05' }, '2026-03-15');
+  assert.deepEqual(rangeCounts(index, range), { expense: 1, income: 1 });
+});
+
+test('text on a saved accent keeps 4.5:1; a passing theme colour is left alone', async () => {
+  const { readableOnAccent } = await import('../src/lib/accentContrast.ts');
+  const { contrastRatio } = await import('../src/lib/explorerPalette.ts');
+  // Dark theme text (#050c1e) on the default saved accent: 4.1:1 → white.
+  assert.equal(readableOnAccent('#3768f5', '#050c1e'), '#ffffff');
+  assert.ok(contrastRatio('#ffffff', '#3768f5') >= 4.5);
+  // Light theme: white already passes.
+  assert.equal(readableOnAccent('#3768f5', '#ffffff'), null);
+  // The dark theme's own accent with its own text: unchanged.
+  assert.equal(readableOnAccent('#5d8bff', '#050c1e'), null);
+  // A pale accent with white text → black.
+  assert.equal(readableOnAccent('#ffe08a', '#ffffff'), '#000000');
+  // Unparseable: no change.
+  assert.equal(readableOnAccent('var(--x)', '#ffffff'), null);
+});

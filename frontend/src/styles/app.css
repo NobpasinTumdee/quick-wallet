@@ -19820,3 +19820,27 @@ table.data.tx-table tbody tr.tx-day-row:hover {
     padding: 6px;
   }
 }
+
+/* ---- `?focus=<id>`: the item a link pointed at (hooks/useFocusTarget adds the rule) ---- */
+
+@keyframes qw-flash {
+  0%,
+  55% {
+    outline-color: var(--accent);
+  }
+
+  100% {
+    outline-color: transparent;
+  }
+}
+
+/* Activity: the server returned a full page, so older rows may be missing. */
+.tx-truncated {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--note-yellow) 14%, var(--surface));
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}

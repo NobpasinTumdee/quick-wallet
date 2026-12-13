@@ -86,6 +86,7 @@ export function GoalCard({
 
   return (
     <article
+      data-focus-id={goal.id}
       className={cx(
         'goal-card',
         goal.complete && !purchased && 'is-complete',
