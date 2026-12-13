@@ -38,6 +38,13 @@ export function periodKey(period: string): string {
   return buildPath('/api/transactions', { period });
 }
 
+/**
+ * What a `period` request returns at most (Code.gs transactionsList_'s
+ * default limit, newest first) — Activity's limit too. A month that comes
+ * back this full may have older rows that neither screen has.
+ */
+export const PERIOD_ROW_LIMIT = 500;
+
 /** The unscoped ledger the Cards page reads; also what card amounts need here. */
 export const LEDGER_KEY = buildPath('/api/transactions', { limit: 2000 });
 
@@ -101,6 +108,10 @@ export interface CalendarData {
   /** Transaction id → date, from every loaded key (for bill dates). */
   transactions: Transaction[];
   wallets: WalletBalance[];
+  /** Inbox rows (when the Inbox or Events filter is on), for editing events. */
+  inbox: InboxItem[];
+  /** Months (`YYYY-MM`) in the range whose request came back at the row limit: totals may miss older rows. */
+  truncated: ReadonlySet<string>;
 }
 
 /**
@@ -181,6 +192,17 @@ export function useCalendarData({
 
   const wallets = rows<WalletBalance>(byKey(KEY.wallets));
 
+  const truncated = useMemo(
+    () =>
+      new Set(
+        periods.filter(
+          (period) => rows<Transaction>(txEntries[txKeys.indexOf(periodKey(period))]).length >= PERIOD_ROW_LIMIT,
+        ),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [periods, txKeys, txVersion],
+  );
+
   const index = useMemo(() => {
     const others: CalendarItem[] = [];
     const ledger = rows<Transaction>(byKey(LEDGER_KEY));
@@ -232,5 +254,7 @@ export function useCalendarData({
     },
     transactions: rangeTransactions,
     wallets,
+    inbox: rows<InboxItem>(byKey(KEY.inbox)),
+    truncated,
   };
 }

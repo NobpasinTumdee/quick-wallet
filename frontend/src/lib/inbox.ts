@@ -1,5 +1,5 @@
 import { todayKey } from './format';
-import { InboxItem, InboxType, TransactionType } from '../types';
+import type { InboxItem, InboxType, TransactionType } from '../types';
 
 /**
  * The inbox's small decisions, kept out of the component.
@@ -21,6 +21,22 @@ import { InboxItem, InboxType, TransactionType } from '../types';
  */
 export function isOverdue(item: InboxItem, today = todayKey()): boolean {
   return item.status === 'pending' && Boolean(item.dueDate) && item.dueDate < today;
+}
+
+/**
+ * A dated `note` whose day has gone by: a past calendar event (or reminder).
+ * The Home card leaves these out — the calendar still shows them — while a
+ * `to-pay` or `to-receive` item is money still open and always stays.
+ */
+export function isPastNote(item: InboxItem, today = todayKey()): boolean {
+  return item.type === 'note' && item.status === 'pending' && Boolean(item.dueDate) && item.dueDate < today;
+}
+
+/** The first line of an item's text: a calendar event keeps its description after a line break. */
+export function inboxTitle(item: InboxItem): string {
+  const text = String(item.text ?? '');
+  const breakAt = text.indexOf('\n');
+  return (breakAt === -1 ? text : text.slice(0, breakAt)).trim();
 }
 
 /** Due today or tomorrow, and still open — the "soon" chip. */

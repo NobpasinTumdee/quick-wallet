@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import '../components/calendar/calendar.css';
+import { DaySheet } from '../components/calendar/DaySheet';
 import { type CellFormat, MonthView } from '../components/calendar/MonthView';
 import { useCalendarData } from '../components/calendar/useCalendarData';
 import { Icon } from '../components/Icon';
@@ -13,6 +14,7 @@ import { cx, formatCompactAmount, todayKey } from '../lib/format';
 import {
   type DateKey,
   type WeekStart,
+  addDays,
   addMonths,
   firstOfPeriod,
   isKey,
@@ -21,7 +23,7 @@ import {
   periodOf,
   periodsIn,
 } from '../lib/calendar/dates';
-import { monthSummary } from '../lib/calendar/dayIndex';
+import { dayOf, monthSummary } from '../lib/calendar/dayIndex';
 import {
   CALENDAR_SYNC_FORMAT,
   type CalendarView,
@@ -89,6 +91,7 @@ export default function CalendarPage({
   const [anchor, setAnchor] = useState<DateKey>(() => initialAnchor(period));
   const [focusKey, setFocusKey] = useState<DateKey>(anchor);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [sheetDay, setSheetDay] = useState<DateKey | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
   const { layout: prefs } = useSyncedLayout(CALENDAR_SYNC_FORMAT, user?.id);
@@ -174,8 +177,29 @@ export default function CalendarPage({
     };
   }, [money, locale]);
 
-  /* Step 2 opens the day sheet here; for now a tap selects the day. */
-  const openDay = useCallback((key: DateKey) => setFocusKey(key), []);
+  const openDay = useCallback((key: DateKey) => {
+    setFocusKey(key);
+    setSheetDay(key);
+  }, []);
+
+  /* ‹ › inside the sheet: the grid follows, so the day's month is loaded and focus lands on it after. */
+  const stepDay = useCallback(
+    (delta: number) => {
+      if (!sheetDay) return;
+      const next = addDays(sheetDay, delta);
+      setSheetDay(next);
+      if (periodOf(next) !== periodOf(sheetDay)) goTo(next);
+      else setFocusKey(next);
+    },
+    [sheetDay, goTo],
+  );
+
+  const closeDay = useCallback(() => {
+    const key = sheetDay;
+    setSheetDay(null);
+    /* The dialog hands focus back to the cell that opened it; after ‹ › that is another day, so move it on. */
+    if (key) window.setTimeout(() => document.querySelector<HTMLElement>(`.cal-day[data-day="${key}"]`)?.focus(), 0);
+  }, [sheetDay]);
   const onNavigate = useCallback((key: DateKey) => goTo(key), [goTo]);
 
   const isThisMonth = shownPeriod === periodOf(today);
@@ -235,6 +259,10 @@ export default function CalendarPage({
         ) : null}
       </dl>
 
+      {data.truncated.has(shownPeriod) && (
+        <p className="cal-truncated">{t('calendar.truncatedMonth')}</p>
+      )}
+
       {data.error && (
         <Alert tone="error" title={t('calendar.loadFailed')}>
           <Button size="sm" onClick={data.retry}>
@@ -265,6 +293,18 @@ export default function CalendarPage({
           loading={data.initialLoading}
         />
       }
+
+      <DaySheet
+        dayKey={sheetDay}
+        day={dayOf(data.index, sheetDay ?? today)}
+        on={on}
+        truncated={sheetDay !== null && data.truncated.has(periodOf(sheetDay))}
+        format={format}
+        transactions={data.transactions}
+        inbox={data.inbox}
+        onClose={closeDay}
+        onStep={stepDay}
+      />
 
       <MonthSheet
         open={pickerOpen}

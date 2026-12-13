@@ -238,3 +238,44 @@ test('calendar prefs ride the UiPrefs layout envelope and sanitise', () => {
   assert.equal(on.note, false);
   assert.equal(prefs.sourcesOn(prefs.defaultCalendarPrefs()).investment, false);
 });
+
+/* ---- step 2 ---- */
+
+test('recurring: drift after a shorter month is flagged, the clamp itself is not', () => {
+  const range = { start: '2027-01-01', end: '2027-05-31' };
+  const sub = { id: 's', name: 'Rent', amount: 100, frequency: 'monthly', nextDueDate: '2027-01-31', category: 'Home' };
+  const got = items.projectRecurring(sub, range, '2027-01-01').map((each) => [each.date, each.driftFromDay]);
+  assert.deepEqual(got, [
+    ['2027-01-31', undefined],
+    ['2027-02-28', undefined], // February is short: a clamp, not a drift
+    ['2027-03-28', 31], // March has a 31st: the server's date drifted
+    ['2027-04-28', 31],
+    ['2027-05-28', 31],
+  ]);
+  const weekly = items.projectRecurring({ ...sub, frequency: 'weekly' }, range, '2027-01-01');
+  assert.ok(weekly.every((each) => each.driftFromDay === undefined));
+});
+
+test('Home inbox: only past-dated pending notes leave the card; money items always stay', async () => {
+  const { isPastNote, inboxTitle, summarizeInbox } = await import('../src/lib/inbox.ts');
+  const today = '2026-12-13';
+  const row = (type, dueDate, status = 'pending', text = 'x') => ({ id: `${type}${dueDate}${status}`, text, amount: type === 'note' ? 0 : 50, dueDate, type, status });
+  assert.equal(isPastNote(row('note', '2026-12-12'), today), true);
+  assert.equal(isPastNote(row('note', '2026-12-13'), today), false); // today stays
+  assert.equal(isPastNote(row('note', ''), today), false); // undated stays
+  assert.equal(isPastNote(row('to-pay', '2026-12-01'), today), false);
+  assert.equal(isPastNote(row('to-receive', '2026-12-01'), today), false);
+  const kept = [row('note', '2026-12-12'), row('to-pay', '2026-12-01'), row('note', '2026-12-20')].filter((each) => !isPastNote(each, today));
+  assert.equal(summarizeInbox(kept, today).pending, 2);
+  assert.equal(summarizeInbox(kept, today).owed, 50);
+  assert.equal(inboxTitle(row('note', '', 'pending', '09:00–10:00 Dentist\nBring the letter')), '09:00–10:00 Dentist');
+});
+
+test('event form round trip: what is saved reads back the same', () => {
+  const fields = { start: '09:30', end: '11:00', title: 'Dentist', description: 'Line one\nLine two' };
+  const text = formatEventText(fields);
+  assert.deepEqual(parseEventText(text), fields);
+  assert.equal(eventCharsLeft(fields), EVENT_TEXT_MAX - text.length);
+  const allDay = { start: null, end: null, title: 'Pay day', description: '' };
+  assert.deepEqual(parseEventText(formatEventText(allDay)), allDay);
+});

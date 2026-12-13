@@ -71,6 +71,46 @@ export const calendarEn = {
   sold: 'Sold',
   done: 'Done',
   allDay: 'All day',
+
+  // Month bar and day sheet: a month at the row limit
+  truncatedMonth: 'Showing the latest 500 transactions of this month, as Activity does. Totals may be missing older ones.',
+  truncatedShort: 'Latest 500 only',
+
+  // Day sheet
+  dayTotals: 'Money on this day',
+  dayEmpty: 'Nothing on this day.',
+  dayItems: 'On this day',
+  showMore: 'Show {{count}} more',
+  previousDay: 'Previous day',
+  nextDay: 'Next day',
+  addTransaction: 'Add transaction',
+  addEvent: 'Add event',
+  openIn: 'Open in {{page}}',
+  editTransaction: 'Edit transaction',
+  editEvent: 'Edit event',
+  recurringDrift: 'Set for day {{day}}. After a shorter month the next dates stay on the earlier day — the same dates the Recurring page shows.',
+
+  // Event form (stored in the Inbox as a dated note)
+  newEvent: 'New event',
+  eventTitle: 'Title',
+  eventDate: 'Date',
+  eventTimed: 'Set a time',
+  eventStart: 'Starts',
+  eventEnd: 'Ends (optional)',
+  eventDescription: 'Description (optional)',
+  eventStoredInInbox: 'Saved in your Inbox as a dated note.',
+  charsLeft_one: '{{count}} character left',
+  charsLeft_other: '{{count}} characters left',
+  charsOver_one: '{{count}} character too many',
+  charsOver_other: '{{count}} characters too many',
+  titleRequired: 'Give the event a title.',
+  titleLooksTimed: 'A title that starts with a time would be read as the event time. Turn on "Set a time" instead, or start the title with a word.',
+  endBeforeStart: 'The end must be after the start.',
+  markDone: 'Mark as done',
+  markNotDone: 'Mark as not done',
+  deleteEventTitle: 'Delete this event?',
+  deleteEventBody: 'It is removed from the calendar and from the Inbox. This cannot be undone.',
+  deleteEvent: 'Delete event',
 };
 
 export const calendarTh: Record<keyof typeof calendarEn, string> = {
@@ -137,6 +177,46 @@ export const calendarTh: Record<keyof typeof calendarEn, string> = {
   sold: 'ขาย',
   done: 'เสร็จแล้ว',
   allDay: 'ทั้งวัน',
+
+  // Month bar and day sheet: a month at the row limit
+  truncatedMonth: 'แสดงเฉพาะ 500 รายการล่าสุดของเดือนนี้ เหมือนหน้ารายการ ยอดรวมอาจขาดรายการที่เก่ากว่า',
+  truncatedShort: 'เฉพาะ 500 รายการล่าสุด',
+
+  // Day sheet
+  dayTotals: 'เงินในวันนี้',
+  dayEmpty: 'ไม่มีอะไรในวันนี้',
+  dayItems: 'ในวันนี้',
+  showMore: 'แสดงอีก {{count}} รายการ',
+  previousDay: 'วันก่อนหน้า',
+  nextDay: 'วันถัดไป',
+  addTransaction: 'เพิ่มรายการ',
+  addEvent: 'เพิ่มนัดหมาย',
+  openIn: 'เปิดใน{{page}}',
+  editTransaction: 'แก้ไขรายการ',
+  editEvent: 'แก้ไขนัดหมาย',
+  recurringDrift: 'ตั้งไว้วันที่ {{day}} หลังเดือนที่สั้นกว่า วันครบกำหนดถัดไปจะอยู่ที่วันที่เร็วกว่า ตรงกับวันที่ในหน้ารายจ่ายประจำ',
+
+  // Event form (stored in the Inbox as a dated note)
+  newEvent: 'นัดหมายใหม่',
+  eventTitle: 'ชื่อ',
+  eventDate: 'วันที่',
+  eventTimed: 'ระบุเวลา',
+  eventStart: 'เริ่ม',
+  eventEnd: 'สิ้นสุด (ไม่บังคับ)',
+  eventDescription: 'รายละเอียด (ไม่บังคับ)',
+  eventStoredInInbox: 'บันทึกไว้ในกล่องขาเข้าเป็นบันทึกที่มีวันที่',
+  charsLeft_one: 'เหลืออีก {{count}} ตัวอักษร',
+  charsLeft_other: 'เหลืออีก {{count}} ตัวอักษร',
+  charsOver_one: 'เกินมา {{count}} ตัวอักษร',
+  charsOver_other: 'เกินมา {{count}} ตัวอักษร',
+  titleRequired: 'ใส่ชื่อนัดหมาย',
+  titleLooksTimed: 'ชื่อที่ขึ้นต้นด้วยเวลาจะถูกอ่านเป็นเวลานัดหมาย ให้เปิด "ระบุเวลา" แทน หรือขึ้นต้นชื่อด้วยคำ',
+  endBeforeStart: 'เวลาสิ้นสุดต้องอยู่หลังเวลาเริ่ม',
+  markDone: 'ทำเครื่องหมายว่าเสร็จแล้ว',
+  markNotDone: 'ทำเครื่องหมายว่ายังไม่เสร็จ',
+  deleteEventTitle: 'ลบนัดหมายนี้?',
+  deleteEventBody: 'นัดหมายจะถูกลบออกจากปฏิทินและกล่องขาเข้า และย้อนกลับไม่ได้',
+  deleteEvent: 'ลบนัดหมาย',
 };
 
 let registered = false;

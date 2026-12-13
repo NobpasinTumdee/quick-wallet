@@ -140,6 +140,22 @@ export function openPlanning(projectId: string | null): void {
   window.location.hash = target;
 }
 
+/**
+ * Opens a page with a small query (`#/subscriptions?focus=<id>`). Pages that
+ * read no query ignore it; Back returns to where this was called from.
+ */
+export function openRoute(route: Route, query?: Record<string, string>): void {
+  const search = query ? new URLSearchParams(query).toString() : '';
+  const target = `#/${route}${search ? `?${search}` : ''}`;
+  if (window.location.hash === target) return;
+  lastNavigateAt = performance.now();
+  if (takeSoftHistoryEntry()) {
+    window.location.replace(target);
+    return;
+  }
+  window.location.hash = target;
+}
+
 /** Opens the review of `period` (YYYY-MM). */
 export function openReview(period: string): void {
   const target = `#/review?period=${encodeURIComponent(period)}`;

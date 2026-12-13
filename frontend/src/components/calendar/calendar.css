@@ -363,3 +363,290 @@
   transition: none !important;
   animation: none !important;
 }
+
+/* ---- A month at the row limit ---- */
+
+.cal-truncated {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--note-yellow) 14%, var(--surface));
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+/* ---- Day sheet ---- */
+
+.cal-sheet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cal-sheet-steps {
+  display: flex;
+  gap: var(--space-1);
+  margin-inline-end: auto;
+}
+
+/* Phones: the day arrows on their own row, the two add buttons side by side and equal below. */
+@media (max-width: 479px) {
+  .cal-sheet-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cal-sheet-steps {
+    grid-column: 1 / -1;
+  }
+
+  .cal-sheet-bar .btn {
+    min-width: 0;
+    justify-content: center;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
+/* Narrowest phones: the labels need the icons' room ("Add transaction" at 320px). */
+@media (max-width: 359px) {
+  .cal-sheet-bar .btn svg {
+    display: none;
+  }
+}
+
+.cal-sheet-bar .btn {
+  min-height: 44px;
+}
+
+.cal-sheet-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+.cal-sheet-totals div {
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.cal-sheet-totals dt {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cal-sheet-totals dd {
+  margin: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semi);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-sheet .cal-truncated {
+  margin-top: var(--space-2);
+}
+
+.cal-sheet-empty {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.cal-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+.cal-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 52px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cal-row-main:hover {
+  background: var(--surface-2);
+}
+
+.cal-row-main:focus-visible,
+.cal-row-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cal-row-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--src) 16%, var(--surface));
+  color: color-mix(in oklab, var(--src) 70%, var(--text));
+}
+
+.cal-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cal-row-title {
+  overflow: hidden;
+  font-weight: var(--weight-semi);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cal-row-detail {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-row-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cal-flag {
+  color: color-mix(in oklab, var(--src) 55%, var(--text));
+  font-weight: var(--weight-semi);
+}
+
+.cal-flag.is-overdue {
+  font-weight: var(--weight-bold);
+}
+
+.cal-row.is-done .cal-row-title {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.cal-row-amount {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semi);
+  white-space: nowrap;
+}
+
+.cal-row-tip {
+  align-self: center;
+}
+
+.cal-row-check {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.cal-row-check svg {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 6px;
+  stroke: transparent;
+}
+
+.cal-row-check.is-checked svg {
+  border-color: var(--accent);
+  background: var(--accent);
+  stroke: var(--accent-contrast);
+}
+
+.cal-sheet-more {
+  width: 100%;
+  min-height: 44px;
+  margin-top: var(--space-2);
+}
+
+/* ---- Event form ---- */
+
+.cal-event-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.cal-event-toggle input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.cal-event-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.cal-event-count {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cal-event-count.is-over {
+  color: var(--cal-out-text);
+  font-weight: var(--weight-semi);
+}
+
+.cal-event-delete {
+  margin-inline-end: auto;
+  color: var(--cal-out-text);
+}

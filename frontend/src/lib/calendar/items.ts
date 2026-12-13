@@ -25,7 +25,7 @@ import type {
   WalletBalance,
 } from '../../types';
 import type { PlanningData } from '../../types/planning';
-import { type DateKey, type DateRange, addDays, inRange, localKeyFromIso, periodOf, periodsIn } from './dates';
+import { type DateKey, type DateRange, addDays, daysInMonth, inRange, localKeyFromIso, periodOf, periodsIn } from './dates';
 import { parseEventText } from './eventText';
 
 export const CALENDAR_SOURCES = [
@@ -113,6 +113,12 @@ export interface CalendarItem {
   ref: { kind: CalendarRefKind; id: string; parentId?: string };
   /** For the card due item of the current cycle: whether the amount is known. */
   kindLabel?: 'statement' | 'due' | 'deadline' | 'purchased' | 'buy' | 'sell' | 'milestone' | 'project';
+  /**
+   * A recurring bill set for this day of the month that lands earlier here
+   * although the month is long enough: after a shorter month the server keeps
+   * the earlier day (31st → 28 Feb → 28 Mar). Only projected occurrences.
+   */
+  driftFromDay?: number;
 }
 
 function item(partial: Omit<CalendarItem, 'start' | 'end' | 'detail' | 'amount' | 'planned' | 'scheduled' | 'overdue' | 'done'> & Partial<CalendarItem>): CalendarItem {
@@ -167,8 +173,17 @@ export function projectRecurring(sub: Subscription, range: DateRange, today: Dat
   const out: CalendarItem[] = [];
   let date = sub.nextDueDate;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? ''))) return out;
+  const anchorDay = Number(date.slice(8, 10));
+  const drifted = (on: DateKey) => {
+    if (sub.frequency === 'weekly') return undefined;
+    const day = Number(on.slice(8, 10));
+    const [y, m] = on.split('-').map(Number);
+    /* Earlier than the day this month could have held (the 30th in April for a bill on the 31st). */
+    return day < Math.min(anchorDay, daysInMonth(y, m)) ? anchorDay : undefined;
+  };
   const make = (on: DateKey, overdue: boolean) =>
     item({
+      driftFromDay: drifted(on),
       id: `bill:${sub.id}:${on}`,
       source: 'bill',
       date: on,

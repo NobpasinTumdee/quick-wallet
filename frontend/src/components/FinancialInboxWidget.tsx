@@ -9,7 +9,7 @@ import {
   StickyNote,
   X,
 } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Icon } from './Icon';
@@ -17,7 +17,7 @@ import { TransactionForm, TransactionPayload } from './TransactionForm';
 import { Alert, Button, DecimalInput, Input, Modal, Select, parseDecimal } from './ui';
 import { useExcelDB } from '../hooks/useExcelDB';
 import { useInbox } from '../hooks/useInbox';
-import { isDueSoon, isOverdue, prefillFor } from '../lib/inbox';
+import { inboxTitle, isDueSoon, isOverdue, isPastNote, prefillFor, summarizeInbox } from '../lib/inbox';
 import { cx, formatDate, todayKey } from '../lib/format';
 import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
 import { InboxItem, InboxType, Transaction, WalletBalance } from '../types';
@@ -85,7 +85,10 @@ export function FinancialInboxWidget({
   const [converting, setConverting] = useState<InboxItem | null>(null);
 
   const today = todayKey();
-  const pending = inbox.pending;
+  /* Past-dated notes (calendar events whose day has gone) stay in the
+     calendar and leave this card; money items always stay. */
+  const pending = useMemo(() => inbox.pending.filter((item) => !isPastNote(item, today)), [inbox.pending, today]);
+  const summary = useMemo(() => summarizeInbox(pending, today), [pending, today]);
 
   function resetCapture() {
     setText('');
@@ -145,13 +148,13 @@ export function FinancialInboxWidget({
           {t('inbox.title')}
         </h2>
         <p className="inbox-summary">
-          {inbox.summary.pending === 0
+          {summary.pending === 0
             ? t('inbox.allClear')
             : [
-                t('inbox.pendingCount', { count: inbox.summary.pending }),
-                inbox.summary.owed > 0 ? t('inbox.owedSummary', { amount: money(inbox.summary.owed, { compact: true }) }) : '',
-                inbox.summary.owedToYou > 0
-                  ? t('inbox.owedToYouSummary', { amount: money(inbox.summary.owedToYou, { compact: true }) })
+                t('inbox.pendingCount', { count: summary.pending }),
+                summary.owed > 0 ? t('inbox.owedSummary', { amount: money(summary.owed, { compact: true }) }) : '',
+                summary.owedToYou > 0
+                  ? t('inbox.owedToYouSummary', { amount: money(summary.owedToYou, { compact: true }) })
                   : '',
               ]
                 .filter(Boolean)
@@ -241,7 +244,7 @@ export function FinancialInboxWidget({
                   role="checkbox"
                   aria-checked={false}
                   className="inbox-check"
-                  aria-label={t('inbox.resolveItem', { text: item.text })}
+                  aria-label={t('inbox.resolveItem', { text: inboxTitle(item) })}
                   onClick={() => tick(item)}
                 >
                   <Icon icon={Check} size="sm" />
@@ -252,7 +255,7 @@ export function FinancialInboxWidget({
                 </span>
 
                 <div className="inbox-body">
-                  <span className="inbox-text">{item.text}</span>
+                  <span className="inbox-text">{inboxTitle(item)}</span>
                   {item.dueDate && (
                     <span className={cx('inbox-due', overdue && 'is-overdue', soon && 'is-soon')}>
                       <Icon icon={CalendarClock} size="sm" />
@@ -273,7 +276,7 @@ export function FinancialInboxWidget({
                 <button
                   type="button"
                   className="inbox-remove"
-                  aria-label={t('inbox.deleteItem', { text: item.text })}
+                  aria-label={t('inbox.deleteItem', { text: inboxTitle(item) })}
                   onClick={() => void inbox.remove(item.id)}
                 >
                   <Icon icon={X} size="sm" />
