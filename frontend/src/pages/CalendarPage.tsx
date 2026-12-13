@@ -9,6 +9,7 @@ import { FilterSheet } from '../components/calendar/FilterSheet';
 import { YearView } from '../components/calendar/YearView';
 import { type CellFormat, MonthView } from '../components/calendar/MonthView';
 import { TimeGrid } from '../components/calendar/TimeGrid';
+import { TxEditor } from '../components/calendar/TxEditor';
 import { WeekList } from '../components/calendar/WeekList';
 import { useCalendarData } from '../components/calendar/useCalendarData';
 import { Icon } from '../components/Icon';
@@ -53,7 +54,7 @@ import { hashParam } from '../lib/router';
 import { registerCalendarStrings } from '../locales/calendar';
 import { useAuth } from '../state/AuthContext';
 import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
-import type { InboxItem } from '../types';
+import type { InboxItem, Transaction } from '../types';
 
 registerCalendarStrings();
 
@@ -132,6 +133,8 @@ export default function CalendarPage({
   );
   const resetSources = useCallback(() => savePrefs({ ...prefs, sources: {} }), [prefs, savePrefs]);
   const setWeekStartPref = useCallback((value: WeekStartPref) => savePrefs({ ...prefs, weekStart: value }), [prefs, savePrefs]);
+  const byRecorded = prefs.placeByRecordedTime;
+  const setByRecorded = useCallback((value: boolean) => savePrefs({ ...prefs, placeByRecordedTime: value }), [prefs, savePrefs]);
   /* A click on an empty half-hour in Week or Day: a new event there. */
   const [slotAdd, setSlotAdd] = useState<{ date: DateKey; start: string } | null>(null);
   const weekStart: WeekStart = prefs.weekStart === 'auto' ? localeWeekStart(locale) : prefs.weekStart;
@@ -293,6 +296,17 @@ export default function CalendarPage({
 
   const onNavigate = useCallback((key: DateKey) => goTo(key), [goTo]);
   const addAt = useCallback((date: DateKey, start: string) => setSlotAdd({ date, start }), []);
+
+  /* A transaction block in Week or Day: straight to its form (the day sheet is one click away in the header). */
+  const [editing, setEditing] = useState<{ tx: Transaction; opener: HTMLElement | null } | null>(null);
+  const rangeTx = data.transactions;
+  const openTx = useCallback(
+    (id: string) => {
+      const tx = rangeTx.find((row) => row.id === id);
+      if (tx) setEditing({ tx, opener: document.activeElement instanceof HTMLElement ? document.activeElement : null });
+    },
+    [rangeTx],
+  );
   /* Year → a month's name: that month in Month view. */
   const openMonth = useCallback(
     (first: DateKey) => {
@@ -526,6 +540,9 @@ export default function CalendarPage({
           onOpen={openDay}
           onNavigate={onNavigate}
           onAddAt={addAt}
+          onOpenTx={openTx}
+          byRecorded={byRecorded}
+          walletNames={data.walletNames}
           loading={data.initialLoading}
         />
       ) : (
@@ -539,6 +556,7 @@ export default function CalendarPage({
           onFocusKey={setFocusKey}
           onOpen={openDay}
           onNavigate={onNavigate}
+          byRecorded={byRecorded}
           loading={data.initialLoading}
         />
       )}
@@ -554,7 +572,10 @@ export default function CalendarPage({
         onClose={closeDay}
         onStep={stepDay}
         onToggleDone={toggleDone}
+        byRecorded={byRecorded}
       />
+
+      <TxEditor tx={editing?.tx ?? null} opener={editing?.opener ?? null} onClose={() => setEditing(null)} />
 
       <EventForm
         open={slotAdd !== null}
@@ -579,6 +600,8 @@ export default function CalendarPage({
         onToggle={toggleSource}
         onReset={resetSources}
         onWeekStart={setWeekStartPref}
+        byRecorded={byRecorded}
+        onByRecorded={setByRecorded}
         onClose={() => setFiltersOpen(false)}
       />
 

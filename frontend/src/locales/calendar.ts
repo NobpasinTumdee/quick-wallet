@@ -157,6 +157,16 @@ export const calendarEn = {
   weekStartAuto: 'Automatic',
   weekStartSunday: 'Sunday',
   weekStartMonday: 'Monday',
+
+  // Transactions by recorded time
+  recordedAt: 'Recorded {{time}}',
+  recordedShort: 'rec.',
+  placeByRecorded: 'Place transactions by recorded time',
+  placeByRecordedHint: 'Week and Day put a transaction at the time it was recorded, when that was on its own date. Back-dated or imported ones stay all-day.',
+  moreAtTime_one: '{{count}} more item at this time, open the day',
+  moreAtTime_other: '{{count}} more items at this time, open the day',
+  now: 'Now',
+  scrollToNow: 'Scroll to now',
 };
 
 export const calendarTh: Record<keyof typeof calendarEn, string> = {
@@ -309,6 +319,16 @@ export const calendarTh: Record<keyof typeof calendarEn, string> = {
   weekStartAuto: 'อัตโนมัติ',
   weekStartSunday: 'อาทิตย์',
   weekStartMonday: 'จันทร์',
+
+  // Transactions by recorded time
+  recordedAt: 'บันทึกเมื่อ {{time}}',
+  recordedShort: 'บันทึก',
+  placeByRecorded: 'วางรายการตามเวลาที่บันทึก',
+  placeByRecordedHint: 'มุมมองสัปดาห์และวันจะวางรายการไว้ตามเวลาที่บันทึก เมื่อบันทึกในวันเดียวกับวันที่ของรายการ รายการย้อนหลังหรือที่นำเข้าจะอยู่ในแถวทั้งวัน',
+  moreAtTime_one: 'อีก {{count}} รายการในช่วงเวลานี้ เปิดดูทั้งวัน',
+  moreAtTime_other: 'อีก {{count}} รายการในช่วงเวลานี้ เปิดดูทั้งวัน',
+  now: 'ตอนนี้',
+  scrollToNow: 'เลื่อนไปที่เวลาปัจจุบัน',
 };
 
 let registered = false;

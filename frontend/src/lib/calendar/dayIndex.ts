@@ -11,6 +11,7 @@ import { type TxTotals, sumTotals } from '../txTotals';
 import type { Transaction } from '../../types';
 import { type DateKey, type DateRange, firstOfPeriod, inRange, lastOfPeriod } from './dates';
 import { type CalendarItem, type CalendarSource, compareItems, transactionItem } from './items';
+import { bulkStamps, recordedStart } from './txTime';
 
 export interface DayData {
   key: DateKey;
@@ -43,6 +44,8 @@ export function buildDayIndex(
   const rowsByDay = new Map<DateKey, Transaction[]>();
   const itemsByDay = new Map<DateKey, CalendarItem[]>();
   const seen = new Set<string>();
+  /* Over every loaded row, not only the range's: a bulk write shows itself across dates. */
+  const bulk = bulkStamps(transactions);
 
   for (const tx of transactions) {
     if (!tx || seen.has(tx.id) || !inRange(tx.date, range)) continue;
@@ -52,7 +55,7 @@ export function buildDayIndex(
     rows.push(tx);
     let list = itemsByDay.get(tx.date);
     if (!list) itemsByDay.set(tx.date, (list = []));
-    list.push(transactionItem(tx, today));
+    list.push(transactionItem(tx, today, recordedStart(tx, bulk)));
   }
   for (const entry of others) {
     if (!inRange(entry.date, range)) continue;

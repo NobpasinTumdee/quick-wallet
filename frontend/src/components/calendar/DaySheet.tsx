@@ -1,4 +1,4 @@
-import { CalendarPlus, Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarPlus, Check, ChevronLeft, ChevronRight, History, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,7 +17,7 @@ import { whenHistorySettled } from '../../lib/overlayStack';
 import { type Route, openPlanning, openRoute } from '../../lib/router';
 import type { DateKey } from '../../lib/calendar/dates';
 import { type DayData, visibleItems } from '../../lib/calendar/dayIndex';
-import type { CalendarItem, CalendarSource } from '../../lib/calendar/items';
+import { type CalendarItem, type CalendarSource, inTimeOrder, startOf } from '../../lib/calendar/items';
 import { useMoneyFormatter } from '../../state/SettingsContext';
 import type { InboxItem, Transaction, WalletBalance } from '../../types';
 
@@ -76,6 +76,7 @@ export function DaySheet({
   onClose,
   onStep,
   onToggleDone,
+  byRecorded,
 }: {
   /** The open day, or null when the sheet is closed. */
   dayKey: DateKey | null;
@@ -91,6 +92,8 @@ export function DaySheet({
   onStep: (delta: number) => void;
   /** Done / not done; the page shows it at once everywhere (see CalendarPage). */
   onToggleDone: (event: InboxItem) => void;
+  /** Transactions at their recorded time (the Filters switch): they sort by it and show it. */
+  byRecorded: boolean;
 }) {
   const { t } = useTranslation();
   const money = useMoneyFormatter();
@@ -147,7 +150,8 @@ export function DaySheet({
     [walletEntry?.data],
   );
 
-  const items = useMemo(() => visibleItems(day, on), [day, on]);
+  /* By time of day: timed first in time order, then the rest. */
+  const items = useMemo(() => inTimeOrder(visibleItems(day, on), byRecorded), [day, on, byRecorded]);
   const shown = items.slice(0, limit);
   const { income, expense, net } = day.totals;
   const hasMoney = day.totals.count > 0;
@@ -266,6 +270,8 @@ export function DaySheet({
               const done = event ? event.status === 'resolved' : entry.done;
               const target = destination(entry);
               const page = target ? t(NAV_LABEL_KEYS[target.route]) : '';
+              const at = startOf(entry, byRecorded);
+              const recorded = at !== null && entry.start === null;
               return (
                 <li key={entry.id} className={cx('cal-row', `cal-src-${entry.source}`, done && 'is-done')}>
                   <button
@@ -282,17 +288,31 @@ export function DaySheet({
                             : undefined
                     }
                   >
+                    <span
+                      className={cx('cal-row-time', !at && 'is-allday', recorded && 'is-recorded')}
+                      title={recorded ? t('calendar.recordedAt', { time: at }) : undefined}
+                    >
+                      {recorded ? (
+                        <>
+                          <span className="sr-only">{t('calendar.recordedAt', { time: at })}</span>
+                          <span aria-hidden="true">{at}</span>
+                          <Icon icon={History} size="sm" />
+                        </>
+                      ) : entry.start ? (
+                        <>
+                          {entry.start}
+                          {entry.end && <span className="cal-row-time-end">{entry.end}</span>}
+                        </>
+                      ) : (
+                        t('calendar.allDay')
+                      )}
+                    </span>
                     <span className="cal-row-icon" aria-hidden="true">
                       <Icon icon={SOURCE_ICON[entry.source]} size="sm" />
                     </span>
                     <span className="cal-row-text">
                       <span className="cal-row-title">{entry.title || t(SOURCE_LABEL[entry.source])}</span>
                       <span className="cal-row-meta">
-                        {entry.start ? (
-                          <span>{entry.end ? `${entry.start}–${entry.end}` : entry.start}</span>
-                        ) : entry.source === 'event' ? (
-                          <span>{t('calendar.allDay')}</span>
-                        ) : null}
                         {entry.overdue && <span className="cal-flag is-overdue">{t('calendar.overdue')}</span>}
                         {entry.kindLabel && <span>{t(KIND_LABEL[entry.kindLabel])}</span>}
                         {!entry.kindLabel && !MONEY_SOURCES.has(entry.source) && <span>{t(SOURCE_LABEL[entry.source])}</span>}

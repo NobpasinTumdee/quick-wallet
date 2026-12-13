@@ -1,21 +1,24 @@
+import { History } from 'lucide-react';
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cx } from '../../lib/format';
 import { type DateKey, addDays } from '../../lib/calendar/dates';
 import { type DayData, type DayIndex, visibleItems } from '../../lib/calendar/dayIndex';
-import type { CalendarSource } from '../../lib/calendar/items';
+import { type CalendarSource, inTimeOrder, startOf } from '../../lib/calendar/items';
 import { Icon } from '../Icon';
 import { type CellFormat, dayAriaLabel, dayMoney } from './MonthView';
-import { KIND_LABEL, MONEY_SOURCES, SOURCE_ICON, SOURCE_LABEL } from './sourceMeta';
+import { KIND_LABEL, SOURCE_ICON, SOURCE_LABEL } from './sourceMeta';
 
 /** Items a day card lists before "+N more" (the sheet has the rest). */
 const MAX_ITEMS = 4;
 
 /**
  * Week on a phone: the seven days as a vertical list of cards, each with its
- * money and its first few items, the time first where there is one. A card
- * is one button that opens the day sheet.
+ * money and its first few items in time order — timed ones first (events, and
+ * transactions at their recorded time when that switch is on), then the rest —
+ * with the time, or "All day", on the left. A card is one button that opens
+ * the day sheet.
  *
  * Keyboard: ↑/↓ move between days (past the ends into the next or previous
  * week), Enter opens the day.
@@ -30,6 +33,7 @@ export function WeekList({
   onFocusKey,
   onOpen,
   onNavigate,
+  byRecorded,
   loading,
 }: {
   days: readonly DateKey[];
@@ -41,6 +45,7 @@ export function WeekList({
   onFocusKey: (key: DateKey) => void;
   onOpen: (key: DateKey) => void;
   onNavigate: (key: DateKey) => void;
+  byRecorded: boolean;
   loading: boolean;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
@@ -76,6 +81,7 @@ export function WeekList({
           tabbable={key === tabKey}
           loading={loading}
           format={format}
+          byRecorded={byRecorded}
           onFocusKey={onFocusKey}
           onOpen={onOpen}
         />
@@ -92,6 +98,7 @@ const WeekDay = memo(function WeekDay({
   tabbable,
   loading,
   format,
+  byRecorded,
   onFocusKey,
   onOpen,
 }: {
@@ -102,15 +109,13 @@ const WeekDay = memo(function WeekDay({
   tabbable: boolean;
   loading: boolean;
   format: CellFormat;
+  byRecorded: boolean;
   onFocusKey: (key: DateKey) => void;
   onOpen: (key: DateKey) => void;
 }) {
   const { t } = useTranslation();
   const { income, expense, transfersOnly } = dayMoney(day, on);
-  const items = useMemo(
-    () => (day ? visibleItems(day, on).filter((entry) => !MONEY_SOURCES.has(entry.source)) : []),
-    [day, on],
-  );
+  const items = useMemo(() => (day ? inTimeOrder(visibleItems(day, on), byRecorded) : []), [day, on, byRecorded]);
   const net = income - expense;
 
   return (
@@ -150,13 +155,19 @@ const WeekDay = memo(function WeekDay({
         </span>
         {items.length > 0 && (
           <span className="cal-wl-items" aria-hidden="true">
-            {items.slice(0, MAX_ITEMS).map((entry) => (
+            {items.slice(0, MAX_ITEMS).map((entry) => {
+              const at = startOf(entry, byRecorded);
+              const recorded = at !== null && entry.start === null;
+              return (
               <span
                 key={entry.id}
                 className={cx('cal-wl-item', `cal-src-${entry.source}`, entry.done && 'is-done', entry.planned && 'is-planned')}
               >
+                <span className={cx('cal-wl-time', !at && 'is-allday', recorded && 'is-recorded')}>
+                  {at ?? t('calendar.allDay')}
+                  {recorded && <Icon icon={History} size="sm" />}
+                </span>
                 <Icon icon={SOURCE_ICON[entry.source]} size="sm" />
-                {entry.start && <span className="cal-wl-time">{entry.end ? `${entry.start}–${entry.end}` : entry.start}</span>}
                 {entry.overdue && <span className="cal-chip-flag">{t('calendar.overdue')}</span>}
                 <span className="cal-wl-title">
                   {entry.title || t(SOURCE_LABEL[entry.source])}
@@ -169,7 +180,8 @@ const WeekDay = memo(function WeekDay({
                   </span>
                 ) : null}
               </span>
-            ))}
+              );
+            })}
             {items.length > MAX_ITEMS && (
               <span className="cal-more">{t('calendar.more', { count: items.length - MAX_ITEMS })}</span>
             )}

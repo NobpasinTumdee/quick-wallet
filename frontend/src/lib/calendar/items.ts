@@ -119,6 +119,38 @@ export interface CalendarItem {
    * the earlier day (31st → 28 Feb → 28 Mar). Only projected occurrences.
    */
   driftFromDay?: number;
+  /**
+   * Transactions only: the `HH:MM` the row was recorded at, when it can be
+   * believed (same local day, not a bulk write — see txTime.ts). Kept apart
+   * from `start`: whether it places the item is the person's choice
+   * (`placeByRecordedTime`), and it is always shown as "recorded".
+   */
+  recorded?: string | null;
+  /** Transactions only: the wallet(s) and category, for the time grid. */
+  walletId?: string;
+  toWalletId?: string;
+  category?: string;
+}
+
+/** The time an item sits at in a day: its own, else (when asked) a transaction's recorded time. */
+export function startOf(entry: CalendarItem, byRecorded: boolean): string | null {
+  return entry.start ?? (byRecorded ? entry.recorded ?? null : null);
+}
+
+/**
+ * A day's items by time of day (phones' week list and the day sheet): timed
+ * ones first in time order, then the rest in their usual order.
+ */
+export function inTimeOrder(items: readonly CalendarItem[], byRecorded: boolean): CalendarItem[] {
+  const timed: { entry: CalendarItem; at: string; index: number }[] = [];
+  const rest: CalendarItem[] = [];
+  items.forEach((entry, index) => {
+    const at = startOf(entry, byRecorded);
+    if (at) timed.push({ entry, at, index });
+    else rest.push(entry);
+  });
+  timed.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index));
+  return [...timed.map((each) => each.entry), ...rest];
 }
 
 function item(partial: Omit<CalendarItem, 'start' | 'end' | 'detail' | 'amount' | 'planned' | 'scheduled' | 'overdue' | 'done'> & Partial<CalendarItem>): CalendarItem {
@@ -144,7 +176,7 @@ export function compareItems(a: CalendarItem, b: CalendarItem): number {
 
 /* ---- Transactions ---- */
 
-export function transactionItem(tx: Transaction, today: DateKey): CalendarItem {
+export function transactionItem(tx: Transaction, today: DateKey, recorded: string | null = null): CalendarItem {
   const amount = Number(tx.amount) || 0;
   const source: CalendarSource = tx.type === 'income' ? 'income' : tx.type === 'expense' ? 'expense' : 'transfer';
   return item({
@@ -156,6 +188,10 @@ export function transactionItem(tx: Transaction, today: DateKey): CalendarItem {
     amount: source === 'income' ? amount : source === 'expense' ? -amount : amount,
     scheduled: tx.date > today,
     ref: { kind: 'transaction', id: tx.id },
+    recorded,
+    walletId: tx.walletId,
+    toWalletId: tx.toWalletId || undefined,
+    category: tx.category,
   });
 }
 

@@ -119,6 +119,8 @@ export interface CalendarData {
   /** Transaction id → date, from every loaded key (for bill dates). */
   transactions: Transaction[];
   wallets: WalletBalance[];
+  /** Wallet id → name, from cached lists only (empty when none is cached). */
+  walletNames: ReadonlyMap<string, string>;
   /** Inbox rows (when the Inbox or Events filter is on), for editing events. */
   inbox: InboxItem[];
   /** Months (`YYYY-MM`) in the range whose request came back at the row limit: totals may miss older rows. */
@@ -215,6 +217,15 @@ export function useCalendarData({
   }, [txKeys, txVersion]);
 
   const wallets = rows<WalletBalance>(byKey(KEY.wallets));
+  /* Names for the time grid: the list loaded with the Cards filter (the default), else whatever the app
+     already has cached — never a request of its own. */
+  const cachedWallets = wallets.length ? wallets : rows<WalletBalance>(getEntry(KEY.wallets));
+  const walletNamesKey = cachedWallets.map((w) => `${w.id}:${w.name}`).join('|');
+  const walletNames = useMemo(
+    () => new Map(cachedWallets.map((w) => [w.id, w.name] as const)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [walletNamesKey],
+  );
 
   const inboxData = byKey(KEY.inbox)?.data;
   const inbox = useMemo(() => {
@@ -287,6 +298,7 @@ export function useCalendarData({
     },
     transactions: rangeTransactions,
     wallets,
+    walletNames,
     inbox,
     truncated,
     yearFallback: yearFull,

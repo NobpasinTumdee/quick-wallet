@@ -224,7 +224,7 @@ test('timed events sort after all-day items, by start time', () => {
 /* ---- prefs ---- */
 
 test('calendar prefs ride the UiPrefs layout envelope and sanitise', () => {
-  const p = { weekStart: 1, sources: { investment: true, note: false }, yearMetric: 'net', updatedAt: 5 };
+  const p = { weekStart: 1, sources: { investment: true, note: false }, yearMetric: 'net', placeByRecordedTime: false, updatedAt: 5 };
   const json = prefs.serializeCalendarPrefs(p);
   const parsed = JSON.parse(json);
   assert.equal(parsed.v, 1);

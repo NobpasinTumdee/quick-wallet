@@ -23,9 +23,11 @@ export function FilterSheet({
   counts,
   rangeLabel,
   weekStart,
+  byRecorded,
   onToggle,
   onReset,
   onWeekStart,
+  onByRecorded,
   onClose,
 }: {
   open: boolean;
@@ -37,6 +39,9 @@ export function FilterSheet({
   onToggle: (source: CalendarSource, value: boolean) => void;
   onReset: () => void;
   onWeekStart: (value: WeekStartPref) => void;
+  /** Week and Day: transactions at their recorded time. */
+  byRecorded: boolean;
+  onByRecorded: (value: boolean) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -100,6 +105,23 @@ export function FilterSheet({
           onChange={(choice) => onWeekStart(fromChoice(choice))}
           ariaLabel={t('calendar.weekStartsOn')}
         />
+      </div>
+
+      <div className="cal-filter-group">
+        <label className="sub-share-toggle cal-filter-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={byRecorded}
+            aria-describedby="cal-by-recorded-hint"
+            onChange={(event) => onByRecorded(event.target.checked)}
+          />
+          <span className="sub-share-track" aria-hidden="true" />
+          <span className="sub-share-label">
+            <strong>{t('calendar.placeByRecorded')}</strong>
+            <small id="cal-by-recorded-hint">{t('calendar.placeByRecordedHint')}</small>
+          </span>
+        </label>
       </div>
     </Modal>
   );

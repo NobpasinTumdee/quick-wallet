@@ -47,6 +47,8 @@ export interface CalendarPrefs {
   /** Only the sources the person changed; the rest follow DEFAULT_SOURCE_ON. */
   sources: Partial<Record<CalendarSource, boolean>>;
   yearMetric: YearMetric;
+  /** Week and Day: transactions at their recorded time when it can be believed (else all-day). On unless turned off. */
+  placeByRecordedTime: boolean;
   updatedAt: number;
 }
 
@@ -55,7 +57,7 @@ export const CALENDAR_KIND = 'calendar';
 export const CALENDAR_FORMAT_VERSION = 1;
 
 export function defaultCalendarPrefs(): CalendarPrefs {
-  return { weekStart: 'auto', sources: {}, yearMetric: 'expense', updatedAt: 0 };
+  return { weekStart: 'auto', sources: {}, yearMetric: 'expense', placeByRecordedTime: true, updatedAt: 0 };
 }
 
 export function sourcesOn(prefs: CalendarPrefs): Record<CalendarSource, boolean> {
@@ -90,6 +92,8 @@ export function sanitizeCalendarPrefs(raw: unknown): CalendarPrefs {
     weekStart: o.weekStart === 0 || o.weekStart === 1 ? o.weekStart : 'auto',
     sources,
     yearMetric: o.yearMetric === 'income' || o.yearMetric === 'net' ? o.yearMetric : 'expense',
+    /* Saved before the switch existed: on. */
+    placeByRecordedTime: o.placeByRecordedTime !== false,
     updatedAt: typeof o.updatedAt === 'number' && Number.isFinite(o.updatedAt) && o.updatedAt > 0 ? o.updatedAt : 0,
   };
 }
@@ -104,6 +108,7 @@ export function serializeCalendarPrefs(prefs: CalendarPrefs): string {
     weekStart: prefs.weekStart,
     sources: prefs.sources,
     yearMetric: prefs.yearMetric,
+    placeByRecordedTime: prefs.placeByRecordedTime,
   });
 }
 
