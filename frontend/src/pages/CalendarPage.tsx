@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 
 import '../components/calendar/calendar.css';
 import { DaySheet } from '../components/calendar/DaySheet';
+import { EventForm } from '../components/calendar/EventForm';
+import { YearView } from '../components/calendar/YearView';
 import { type CellFormat, MonthView } from '../components/calendar/MonthView';
 import { TimeGrid } from '../components/calendar/TimeGrid';
 import { WeekList } from '../components/calendar/WeekList';
@@ -30,11 +32,13 @@ import {
   periodOf,
   periodsIn,
   weekRange,
+  yearRange,
 } from '../lib/calendar/dates';
 import { dayOf, monthSummary, rangeSummary } from '../lib/calendar/dayIndex';
 import {
   CALENDAR_SYNC_FORMAT,
   type CalendarView,
+  type YearMetric,
   isCalendarView,
   readLocalView,
   sourcesOn,
@@ -48,8 +52,8 @@ import type { InboxItem } from '../types';
 
 registerCalendarStrings();
 
-/** Views built so far; anything else stored falls back to Month. Year lands in step 4. */
-const READY_VIEWS: readonly CalendarView[] = ['month', 'week', 'day'];
+/** Views built so far; anything else stored falls back to Month. */
+const READY_VIEWS: readonly CalendarView[] = ['month', 'week', 'day', 'year'];
 
 function initialView(): CalendarView {
   const fromUrl = hashParam('view');
@@ -113,7 +117,11 @@ export default function CalendarPage({
   /* Done / not done for events, shown at once in every view until the server answers. */
   const [inboxStatus, setInboxStatus] = useState<Record<string, InboxItem['status']>>({});
 
-  const { layout: prefs } = useSyncedLayout(CALENDAR_SYNC_FORMAT, user?.id);
+  const { layout: prefs, save: savePrefs } = useSyncedLayout(CALENDAR_SYNC_FORMAT, user?.id);
+  const metric = prefs.yearMetric;
+  const setMetric = useCallback((next: YearMetric) => savePrefs({ ...prefs, yearMetric: next }), [prefs, savePrefs]);
+  /* A click on an empty half-hour in Week or Day: a new event there. */
+  const [slotAdd, setSlotAdd] = useState<{ date: DateKey; start: string } | null>(null);
   const weekStart: WeekStart = prefs.weekStart === 'auto' ? localeWeekStart(locale) : prefs.weekStart;
   const sourcesKey = JSON.stringify(prefs.sources);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,13 +131,15 @@ export default function CalendarPage({
   const shownPeriod = periodOf(anchor);
   const grid = useMemo(() => monthGrid(shownPeriod, weekStart), [shownPeriod, weekStart]);
   const week = useMemo(() => weekRange(anchor, weekStart), [anchor, weekStart]);
+  const year = Number(anchor.slice(0, 4));
 
   const range = useMemo<DateRange>(() => {
     if (view === 'week') return week;
     if (view === 'day') return { start: anchor, end: anchor };
+    if (view === 'year') return yearRange(year);
     return { start: grid.start, end: grid.end };
-  }, [view, week, anchor, grid.start, grid.end]);
-  const days = useMemo(() => (view === 'month' ? [] : daysIn(range)), [view, range]);
+  }, [view, week, anchor, year, grid.start, grid.end]);
+  const days = useMemo(() => (view === 'week' || view === 'day' ? daysIn(range) : []), [view, range]);
 
   /* Quietly warm the months either side (Month view only, when not cached). */
   const neighbours = useMemo(() => {
@@ -140,7 +150,7 @@ export default function CalendarPage({
       .filter((each) => !shown.has(each));
   }, [view, range, shownPeriod]);
 
-  const data = useCalendarData({ range, on, today, neighbours, inboxStatus });
+  const data = useCalendarData({ range, on, today, neighbours, inboxStatus, year: view === 'year' ? year : null });
   const summary = useMemo(
     () => (view === 'month' ? monthSummary(data.index, shownPeriod, today) : rangeSummary(data.index, range, today)),
     [view, data.index, shownPeriod, range, today],
@@ -159,6 +169,11 @@ export default function CalendarPage({
     (forView: CalendarView, key: DateKey) => {
       if (forView === 'day') {
         return toDate(key).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      }
+      if (forView === 'year') {
+        /* The year as the month titles write it ("2569" in Thai, not "พ.ศ. 2569"). */
+        const parts = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).formatToParts(toDate(`${key.slice(0, 4)}-01-01`));
+        return parts.find((part) => part.type === 'year')?.value ?? key.slice(0, 4);
       }
       if (forView === 'week') {
         const span = weekRange(key, weekStart);
@@ -186,9 +201,10 @@ export default function CalendarPage({
     (delta: number) => {
       if (view === 'week') goTo(addDays(anchor, 7 * delta));
       else if (view === 'day') goTo(addDays(anchor, delta));
+      else if (view === 'year') goTo(`${year + delta}${anchor.slice(4)}`.replace(/-02-29$/, '-02-28'));
       else goTo(addMonths(firstOfPeriod(shownPeriod), delta));
     },
-    [goTo, view, anchor, shownPeriod],
+    [goTo, view, anchor, shownPeriod, year],
   );
 
   const setView = useCallback(
@@ -214,6 +230,7 @@ export default function CalendarPage({
       else if (key === 'm') setView('month');
       else if (key === 'w') setView('week');
       else if (key === 'd' && desktop) setView('day');
+      else if (key === 'y') setView('year');
       else return;
       event.preventDefault();
     };
@@ -255,6 +272,19 @@ export default function CalendarPage({
   }, [sheetDay]);
 
   const onNavigate = useCallback((key: DateKey) => goTo(key), [goTo]);
+  const addAt = useCallback((date: DateKey, start: string) => setSlotAdd({ date, start }), []);
+  /* Year → a month's name: that month in Month view. */
+  const openMonth = useCallback(
+    (first: DateKey) => {
+      const target = periodOf(today) === periodOf(first) ? today : first;
+      setChosenView('month');
+      writeLocalView('month');
+      setAnchor(target);
+      setFocusKey(target);
+      setAnnouncement(t('calendar.periodChanged', { period: titleOf('month', target) }));
+    },
+    [today, t, titleOf],
+  );
 
   /* Writes only (nothing fetched): done / not done from the sheet. */
   const inboxWrites = useExcelDB<InboxItem>('inbox', undefined, { enabled: false });
@@ -279,14 +309,25 @@ export default function CalendarPage({
         { value: 'month' as const, label: t('calendar.viewMonth') },
         { value: 'week' as const, label: t('calendar.viewWeek') },
         ...(desktop ? [{ value: 'day' as const, label: t('calendar.viewDay') }] : []),
+        { value: 'year' as const, label: t('calendar.viewYear') },
       ] satisfies { value: CalendarView; label: string }[],
     [t, desktop],
   );
 
   const showsToday = inRange(today, view === 'month' ? { start: firstOfPeriod(shownPeriod), end: grid.end } : range);
+  const metricOptions = useMemo(
+    () => [
+      { value: 'expense' as const, label: t('calendar.metricExpense') },
+      { value: 'income' as const, label: t('calendar.metricIncome') },
+      { value: 'net' as const, label: t('calendar.metricNet') },
+    ],
+    [t],
+  );
   const net = summary.totals.net;
   const stepLabels =
-    view === 'week'
+    view === 'year'
+      ? [t('calendar.previousYear'), t('calendar.nextYear')]
+      : view === 'week'
       ? [t('calendar.previousWeek'), t('calendar.nextWeek')]
       : view === 'day'
         ? [t('calendar.previousDay'), t('calendar.nextDay')]
@@ -324,7 +365,15 @@ export default function CalendarPage({
 
       <dl
         className="cal-summary"
-        aria-label={t(view === 'week' ? 'calendar.weekSummary' : view === 'day' ? 'calendar.daySummary' : 'calendar.monthSummary')}
+        aria-label={t(
+          view === 'year'
+            ? 'calendar.yearSummary'
+            : view === 'week'
+              ? 'calendar.weekSummary'
+              : view === 'day'
+                ? 'calendar.daySummary'
+                : 'calendar.monthSummary',
+        )}
       >
         <div className="cal-summary-item">
           <dt>{t('calendar.monthIncome')}</dt>
@@ -352,6 +401,36 @@ export default function CalendarPage({
         ) : null}
       </dl>
 
+      {view === 'year' && (
+        <div className="cal-yr-bar">
+          <Segmented<YearMetric> value={metric} options={metricOptions} onChange={setMetric} ariaLabel={t('calendar.yearMetric')} />
+          <span className={cx('cal-yr-legend', `is-${metric}`)} aria-hidden="true">
+            {metric === 'net' ? (
+              <>
+                <span>{t('calendar.legendNetOut')}</span>
+                <i className="cal-yr-cell is-l4 is-neg" />
+                <i className="cal-yr-cell is-l2 is-neg" />
+                <i className="cal-yr-cell" />
+                <i className="cal-yr-cell is-l2" />
+                <i className="cal-yr-cell is-l4" />
+                <span>{t('calendar.legendNetIn')}</span>
+              </>
+            ) : (
+              <>
+                <span>{t('calendar.legendLess')}</span>
+                <i className="cal-yr-cell" />
+                <i className="cal-yr-cell is-l1" />
+                <i className="cal-yr-cell is-l2" />
+                <i className="cal-yr-cell is-l3" />
+                <i className="cal-yr-cell is-l4" />
+                <span>{t('calendar.legendMore')}</span>
+              </>
+            )}
+          </span>
+        </div>
+      )}
+
+      {view === 'year' && data.yearFallback && <p className="cal-truncated">{t('calendar.yearFallback')}</p>}
       {truncated && <p className="cal-truncated">{t('calendar.truncatedMonth')}</p>}
 
       {data.error && (
@@ -366,7 +445,24 @@ export default function CalendarPage({
         {announcement}
       </p>
 
-      {view === 'month' ? (
+      {view === 'year' ? (
+        <YearView
+          year={year}
+          index={data.index}
+          on={on}
+          today={today}
+          locale={locale}
+          weekStart={weekStart}
+          metric={metric}
+          format={format}
+          focusKey={focusKey}
+          loading={data.initialLoading}
+          onFocusKey={setFocusKey}
+          onOpen={openDay}
+          onOpenMonth={openMonth}
+          onNavigate={onNavigate}
+        />
+      ) : view === 'month' ? (
         <MonthView
           period={shownPeriod}
           start={grid.start}
@@ -396,6 +492,7 @@ export default function CalendarPage({
           onFocusKey={setFocusKey}
           onOpen={openDay}
           onNavigate={onNavigate}
+          onAddAt={addAt}
           loading={data.initialLoading}
         />
       ) : (
@@ -424,6 +521,18 @@ export default function CalendarPage({
         onClose={closeDay}
         onStep={stepDay}
         onToggleDone={toggleDone}
+      />
+
+      <EventForm
+        open={slotAdd !== null}
+        event={null}
+        date={slotAdd?.date ?? today}
+        startAt={slotAdd?.start ?? null}
+        onClose={() => setSlotAdd(null)}
+        onSave={(saved) => {
+          setSlotAdd(null);
+          inboxWrites.create({ text: saved.text, amount: 0, dueDate: saved.dueDate, type: 'note' }).catch(() => undefined);
+        }}
       />
 
       <MonthSheet

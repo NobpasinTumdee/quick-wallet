@@ -1,8 +1,8 @@
-import { type CSSProperties, type KeyboardEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cx } from '../../lib/format';
-import { type DateKey, addDays, minutesOf, weekdayOf } from '../../lib/calendar/dates';
+import { type DateKey, addDays, minutesOf, timeOfMinutes, weekdayOf } from '../../lib/calendar/dates';
 import { type DayData, type DayIndex, visibleItems } from '../../lib/calendar/dayIndex';
 import type { CalendarSource } from '../../lib/calendar/items';
 import { type PlacedItem, minutesNow, placeTimed } from '../../lib/calendar/timeGrid';
@@ -39,6 +39,7 @@ export function TimeGrid({
   onFocusKey,
   onOpen,
   onNavigate,
+  onAddAt,
   loading,
 }: {
   days: readonly DateKey[];
@@ -53,6 +54,8 @@ export function TimeGrid({
   onFocusKey: (key: DateKey) => void;
   onOpen: (key: DateKey) => void;
   onNavigate: (key: DateKey) => void;
+  /** A click on an empty half-hour: a new event there (mouse only; the day sheet's Add event is the keyboard way). */
+  onAddAt: (key: DateKey, start: string) => void;
   loading: boolean;
 }) {
   const { t } = useTranslation();
@@ -176,6 +179,7 @@ export function TimeGrid({
               detailed={detailed}
               now={key === today ? now : null}
               onOpen={onOpen}
+              onAddAt={onAddAt}
             />
           ))}
         </div>
@@ -218,6 +222,7 @@ const DayColumn = memo(function DayColumn({
   detailed,
   now,
   onOpen,
+  onAddAt,
 }: {
   dayKey: DateKey;
   day: DayData | undefined;
@@ -226,10 +231,31 @@ const DayColumn = memo(function DayColumn({
   /** Minutes since midnight when this column is today, else null. */
   now: number | null;
   onOpen: (key: DateKey) => void;
+  onAddAt: (key: DateKey, start: string) => void;
 }) {
+  const { t } = useTranslation();
+  const [hover, setHover] = useState<number | null>(null);
+  const slotAt = (event: MouseEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const minutes = ((event.clientY - box.top) / HOUR) * 60;
+    return Math.max(0, Math.min(23 * 60 + 30, Math.floor(minutes / 30) * 30));
+  };
+  const empty = (event: MouseEvent<HTMLDivElement>) => !(event.target as HTMLElement).closest('.cal-tg-event');
   const placed = useMemo(() => (day ? placeTimed(visibleItems(day, on).filter((entry) => entry.start)) : []), [day, on]);
   return (
-    <div className={cx('cal-tg-col', now !== null && 'is-today')}>
+    <div
+      className={cx('cal-tg-col', now !== null && 'is-today')}
+      onClick={(event) => {
+        if (empty(event)) onAddAt(dayKey, timeOfMinutes(slotAt(event)));
+      }}
+      onMouseMove={(event) => setHover(empty(event) ? slotAt(event) : null)}
+      onMouseLeave={() => setHover(null)}
+    >
+      {hover !== null && (
+        <span className="cal-tg-slot" style={{ top: (hover / 60) * HOUR }} aria-hidden="true">
+          + {t('calendar.addEventAt', { time: timeOfMinutes(hover) })}
+        </span>
+      )}
       {placed.map((each) => (
         <TimedEvent key={each.item.id} placed={each} detailed={detailed} onOpen={() => onOpen(dayKey)} />
       ))}

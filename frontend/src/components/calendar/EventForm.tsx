@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Button, Field, Input, Modal, Textarea } from '../ui';
 import { cx } from '../../lib/format';
-import { type DateKey, isKey } from '../../lib/calendar/dates';
+import { type DateKey, isKey, minutesOf, timeOfMinutes } from '../../lib/calendar/dates';
 import {
   type EventFields,
   eventCharsLeft,
@@ -27,8 +27,14 @@ interface Draft {
   description: string;
 }
 
-function draftOf(event: InboxItem | null, date: DateKey): Draft {
-  if (!event) return { title: '', date, timed: false, start: '09:00', end: '', description: '' };
+function draftOf(event: InboxItem | null, date: DateKey, startAt: string | null): Draft {
+  if (!event) {
+    const start = minutesOf(startAt);
+    if (start === null) return { title: '', date, timed: false, start: '09:00', end: '', description: '' };
+    /* A clicked slot: that half-hour, one hour long (no end when that would pass midnight). */
+    const end = start + 60 < 24 * 60 ? timeOfMinutes(start + 60) : '';
+    return { title: '', date, timed: true, start: timeOfMinutes(start), end, description: '' };
+  }
   const fields = parseEventText(event.text);
   return {
     title: fields.title,
@@ -58,6 +64,7 @@ export function EventForm({
   open,
   event,
   date,
+  startAt = null,
   onClose,
   onSave,
   onDelete,
@@ -67,21 +74,23 @@ export function EventForm({
   event: InboxItem | null;
   /** The day a new event starts on. */
   date: DateKey;
+  /** A new event's start (`HH:MM`), from a clicked time slot; it then lasts an hour. */
+  startAt?: string | null;
   onClose: () => void;
   onSave: (save: EventSave) => void;
   onDelete?: () => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(event, date));
+  const [draft, setDraft] = useState<Draft>(() => draftOf(event, date, startAt));
   const [tried, setTried] = useState(false);
 
   /* A fresh draft each time the form opens on something. */
   useEffect(() => {
     if (open) {
-      setDraft(draftOf(event, date));
+      setDraft(draftOf(event, date, startAt));
       setTried(false);
     }
-  }, [open, event, date]);
+  }, [open, event, date, startAt]);
 
   const patch = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 

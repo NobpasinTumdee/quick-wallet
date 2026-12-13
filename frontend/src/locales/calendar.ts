@@ -119,6 +119,24 @@ export const calendarEn = {
   daySummary: 'Day totals',
   weekGrid: 'Week of {{range}}',
   dayGrid: 'Day: {{date}}',
+
+  // Year view
+  previousYear: 'Previous year',
+  nextYear: 'Next year',
+  yearSummary: 'Year totals',
+  openMonth: 'Open {{month}}',
+  yearMetric: 'Shade days by',
+  metricExpense: 'Expense',
+  metricIncome: 'Income',
+  metricNet: 'Net',
+  legendLess: 'Less',
+  legendMore: 'More',
+  legendNetOut: 'Spent more',
+  legendNetIn: 'Earned more',
+  yearFallback: 'This year has more rows than one request returns, so it was loaded month by month.',
+
+  // Week and Day: click an empty slot
+  addEventAt: 'Add an event at {{time}}',
 };
 
 export const calendarTh: Record<keyof typeof calendarEn, string> = {
@@ -233,6 +251,24 @@ export const calendarTh: Record<keyof typeof calendarEn, string> = {
   daySummary: 'ยอดรวมวัน',
   weekGrid: 'สัปดาห์ {{range}}',
   dayGrid: 'วัน: {{date}}',
+
+  // Year view
+  previousYear: 'ปีก่อน',
+  nextYear: 'ปีถัดไป',
+  yearSummary: 'ยอดรวมทั้งปี',
+  openMonth: 'เปิด{{month}}',
+  yearMetric: 'ไล่สีวันตาม',
+  metricExpense: 'รายจ่าย',
+  metricIncome: 'รายรับ',
+  metricNet: 'สุทธิ',
+  legendLess: 'น้อย',
+  legendMore: 'มาก',
+  legendNetOut: 'จ่ายมากกว่า',
+  legendNetIn: 'รับมากกว่า',
+  yearFallback: 'ปีนี้มีรายการมากกว่าที่โหลดได้ในครั้งเดียว จึงโหลดทีละเดือน',
+
+  // Week and Day: click an empty slot
+  addEventAt: 'เพิ่มนัดหมายเวลา {{time}}',
 };
 
 let registered = false;

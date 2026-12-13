@@ -1056,3 +1056,220 @@ button.cal-tg-allday-cell {
 .cal-tg-event.is-short .cal-tg-event-time {
   flex: 0 0 auto;
 }
+
+/* ---- Year: twelve small months, shaded ---- */
+
+.cal-yr-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.cal-yr-bar .segmented-item {
+  min-height: 44px;
+}
+
+.cal-yr-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cal-yr-legend span {
+  margin: 0 var(--space-1);
+}
+
+.cal-yr-legend .cal-yr-cell {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+}
+
+.cal-yr-grid {
+  --heat: var(--cal-c-expense);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-3);
+}
+
+.cal-yr-grid.is-income,
+.cal-yr-legend.is-income {
+  --heat: var(--cal-c-income);
+}
+
+.cal-yr-legend.is-expense {
+  --heat: var(--cal-c-expense);
+}
+
+.cal-yr-grid.is-net,
+.cal-yr-legend.is-net {
+  --heat: var(--cal-c-income);
+}
+
+@media (min-width: 640px) {
+  .cal-yr-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1000px) {
+  .cal-yr-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1500px) {
+  .cal-yr-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.cal-yr-month {
+  min-width: 0;
+}
+
+.cal-yr-name {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--weight-semi);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cal-yr-name:hover {
+  background: var(--surface-2);
+}
+
+.cal-yr-days,
+.cal-yr-cells {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.cal-yr-initial {
+  color: var(--text-secondary);
+  font-size: 0.625rem;
+  text-align: center;
+}
+
+.cal-yr-cells .cal-yr-cell:first-child {
+  grid-column-start: calc(var(--lead) + 1);
+}
+
+.cal-yr-cell {
+  position: relative;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  /* An empty day still reads as a day on the page background. */
+  background: color-mix(in oklab, var(--border-strong) 70%, var(--surface));
+  cursor: pointer;
+}
+
+.cal-yr-cell.is-l1 {
+  background: color-mix(in oklab, var(--heat) 35%, var(--surface));
+}
+
+.cal-yr-cell.is-l2 {
+  background: color-mix(in oklab, var(--heat) 58%, var(--surface));
+}
+
+.cal-yr-cell.is-l3 {
+  background: color-mix(in oklab, var(--heat) 80%, var(--surface));
+}
+
+.cal-yr-cell.is-l4 {
+  background: var(--heat);
+}
+
+/* Net: days that came out behind use the expense colour. */
+.cal-yr-cell.is-neg {
+  --heat: var(--cal-c-expense);
+}
+
+.cal-yr-cell.is-today {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cal-yr-cell:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* Something besides money on the day: a small dot, in the text colour. */
+.cal-yr-cell.has-items::after {
+  position: absolute;
+  bottom: 18%;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--text);
+  content: '';
+  transform: translateX(-50%);
+}
+
+.cal-yr[aria-busy='true'] .cal-yr-cells {
+  opacity: 0.6;
+}
+
+.cal-yr-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-size: var(--text-xs);
+  pointer-events: none;
+}
+
+.cal-yr-tip[hidden] {
+  display: none;
+}
+
+/* ---- Week and Day: the empty slot under the mouse ---- */
+
+.cal-tg-col {
+  cursor: pointer;
+}
+
+.cal-tg-slot {
+  position: absolute;
+  right: 2px;
+  left: 2px;
+  height: 24px;
+  padding: 0 4px;
+  overflow: hidden;
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 0.625rem;
+  line-height: 22px;
+  white-space: nowrap;
+  pointer-events: none;
+}

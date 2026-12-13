@@ -45,6 +45,17 @@ export function periodKey(period: string): string {
  */
 export const PERIOD_ROW_LIMIT = 500;
 
+/**
+ * The Year view reads a whole year in one request, up to the server's cap.
+ * A year that comes back at the cap falls back to its 12 month requests
+ * (Activity's, 500 each), so nothing is silently cut at 5000.
+ */
+export const YEAR_ROW_LIMIT = 5000;
+
+export function yearKey(year: number): string {
+  return buildPath('/api/transactions', { from: `${year}-01-01`, to: `${year}-12-31`, limit: YEAR_ROW_LIMIT });
+}
+
 /** The unscoped ledger the Cards page reads; also what card amounts need here. */
 export const LEDGER_KEY = buildPath('/api/transactions', { limit: 2000 });
 
@@ -112,6 +123,8 @@ export interface CalendarData {
   inbox: InboxItem[];
   /** Months (`YYYY-MM`) in the range whose request came back at the row limit: totals may miss older rows. */
   truncated: ReadonlySet<string>;
+  /** Year view: the year's one request came back full, so its months were loaded instead. */
+  yearFallback: boolean;
 }
 
 /**
@@ -128,6 +141,7 @@ export function useCalendarData({
   today,
   neighbours,
   inboxStatus,
+  year = null,
 }: {
   range: DateRange;
   on: Readonly<Record<CalendarSource, boolean>>;
@@ -136,17 +150,23 @@ export function useCalendarData({
   neighbours: readonly string[];
   /** Done / not done waiting on the server, shown at once (id → status). */
   inboxStatus: Readonly<Record<string, InboxItem['status']>>;
+  /** Year view: the year's one request (or its months when it comes back full). */
+  year?: number | null;
 }): CalendarData {
   const periods = useMemo(() => periodsIn(range), [range]);
   const wantCards = on.card;
   const wantDebts = on.debt;
 
+  const wholeYear = year === null ? null : yearKey(year);
+  const [yearEntry] = useCacheKeys(wholeYear ? [wholeYear] : []);
+  const yearFull = wholeYear !== null && rows<Transaction>(yearEntry).length >= YEAR_ROW_LIMIT;
+
   const txKeys = useMemo(() => {
-    const keys = periods.map(periodKey);
+    const keys = wholeYear && !yearFull ? [wholeYear] : periods.map(periodKey);
     /* A debt's "paid this month" check reads the current month's rows. */
     if (wantDebts && !keys.includes(periodKey(periodOf(today)))) keys.push(periodKey(periodOf(today)));
     return keys;
-  }, [periods, wantDebts, today]);
+  }, [periods, wantDebts, today, wholeYear, yearFull]);
 
   const sourceKeys = useMemo(() => {
     const keys: string[] = [];
@@ -178,20 +198,21 @@ export function useCalendarData({
   const txVersion = identityKey(txEntries.map((entry) => entry.data));
   const sourceVersion = identityKey(sourceEntries.map((entry) => entry.data));
 
+  /* Every loaded row of the keys, once each; the index keeps only the range's days. */
   const rangeTransactions = useMemo(() => {
     const out: Transaction[] = [];
     const seen = new Set<string>();
-    periods.forEach((period) => {
-      for (const tx of rows<Transaction>(txEntries[txKeys.indexOf(periodKey(period))])) {
+    for (const entry of txEntries) {
+      for (const tx of rows<Transaction>(entry)) {
         if (!seen.has(tx.id)) {
           seen.add(tx.id);
           out.push(tx);
         }
       }
-    });
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [periods, txKeys, txVersion]);
+  }, [txKeys, txVersion]);
 
   const wallets = rows<WalletBalance>(byKey(KEY.wallets));
 
@@ -251,7 +272,9 @@ export function useCalendarData({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range, today, rangeTransactions, planning.data, sourceKeys, sourceVersion, txVersion, wantCards, wantDebts, on, inbox]);
 
-  const missing = periods.some((period) => txEntries[txKeys.indexOf(periodKey(period))]?.data === undefined);
+  /* Loading = a key the view itself needs has nothing yet (the debt check's extra month does not hold it up). */
+  const viewKeys = wholeYear && !yearFull ? [wholeYear] : periods.map(periodKey);
+  const missing = viewKeys.some((key) => txEntries[txKeys.indexOf(key)]?.data === undefined);
   const error = [...txEntries, ...sourceEntries].find((entry) => entry.error)?.error ?? null;
 
   return {
@@ -266,5 +289,6 @@ export function useCalendarData({
     wallets,
     inbox,
     truncated,
+    yearFallback: yearFull,
   };
 }

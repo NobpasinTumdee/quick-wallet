@@ -303,3 +303,24 @@ test('range summary: a week sums its own days; the month summary is the month ra
   assert.deepEqual(month, rangeSummary(index, { start: '2026-12-01', end: '2026-12-31' }, '2026-12-13'));
   assert.equal(month.totals.expense, 45);
 });
+
+/* ---- step 4 ---- */
+
+test('heatmap: quartile levels by size, empty days left out, net keeps its sign', async () => {
+  const { buildHeatmap } = await import('../src/lib/calendar/heatmap.ts');
+  const rows = [10, 20, 30, 40, 50, 60, 70, 1000].map((amount, i) => tx(`e${i}`, `2026-03-${String(i + 1).padStart(2, '0')}`, 'expense', amount));
+  rows.push(tx('i1', '2026-03-01', 'income', 100));
+  const range = { start: '2026-01-01', end: '2026-12-31' };
+  const index = buildDayIndex(rows, [], range, '2026-12-13');
+  const expense = buildHeatmap(index, range, 'expense');
+  assert.equal(expense.days.size, 8);
+  assert.equal(expense.days.get('2026-03-01').level, 1);
+  assert.equal(expense.days.get('2026-03-08').level, 4); // the outlier is one level, not the whole scale
+  assert.ok(expense.days.get('2026-03-04').level <= 2);
+  assert.equal(expense.max, 1000);
+  const net = buildHeatmap(index, range, 'net');
+  assert.equal(net.days.get('2026-03-01').negative, false); // +100 − 10
+  assert.equal(net.days.get('2026-03-02').negative, true);
+  const income = buildHeatmap(index, range, 'income');
+  assert.deepEqual([...income.days.keys()], ['2026-03-01']);
+});

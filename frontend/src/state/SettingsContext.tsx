@@ -45,6 +45,12 @@ export const DEFAULT_SETTINGS: Settings = {
 interface SettingsContextValue {
   settings: Settings;
   loading: boolean;
+  /**
+   * True once this user's settings have come back from the server. Until then
+   * `settings` is the seeded/default row, whose `locale` is not the user's:
+   * anything that writes from it (the language sync) must wait for this.
+   */
+  loaded: boolean;
   error: string | null;
   save: (patch: Partial<Settings>) => Promise<void>;
   setTheme: (theme: ThemeName) => Promise<void>;
@@ -85,6 +91,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [settings, setSettings] = useState<Settings>(SEEDED_SETTINGS);
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
@@ -93,6 +100,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     try {
       const next = await api.get<Settings>('/api/settings');
       setSettings(next);
+      setLoaded(true);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load settings');
@@ -106,6 +114,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       /* Back to the seeded palette, not the raw defaults: signing out should
          not throw a light-theme user onto a dark login screen. */
       setSettings(SEEDED_SETTINGS);
+      setLoaded(false);
       return;
     }
     void reload();
@@ -157,8 +166,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ settings, loading, error, save, setTheme, reload, replace }),
-    [settings, loading, error, save, setTheme, reload, replace],
+    () => ({ settings, loading, loaded, error, save, setTheme, reload, replace }),
+    [settings, loading, loaded, error, save, setTheme, reload, replace],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

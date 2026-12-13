@@ -84,11 +84,15 @@ export function useLanguage(): LanguageState {
  */
 export function useLanguageSync(): void {
   const { i18n } = useTranslation();
-  const { settings } = useSettings();
+  const { settings, loaded } = useSettings();
 
   const desired = languageFromLocale(settings.locale);
 
   useEffect(() => {
+    /* Not before the account's settings arrive: until then `settings` is the
+       default row (en-US), and switching to it would also save `en` as the
+       detector's choice — a page closed before settings land kept English. */
+    if (!loaded) return;
     /* In an effect, not during render. `changeLanguage` synchronously notifies
        every `useTranslation` subscriber, so calling it while this component
        renders would be setting state on other components mid-render — the
@@ -96,5 +100,5 @@ export function useLanguageSync(): void {
        error. The cost is one frame in the previous language after settings
        land, which is invisible next to the round trip that fetched them. */
     if (i18n.resolvedLanguage !== desired) void i18n.changeLanguage(desired);
-  }, [i18n, desired]);
+  }, [i18n, desired, loaded]);
 }
