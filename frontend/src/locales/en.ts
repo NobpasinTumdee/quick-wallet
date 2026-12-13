@@ -66,6 +66,7 @@ export const en = {
     notes: 'Notes',
     widgets: 'Widgets & shortcuts',
     planning: 'Planning',
+    calendar: 'Calendar',
     settings: 'Settings',
     more: 'More',
     /** The gesture button's accessible name — never rendered as text.
@@ -1829,6 +1830,7 @@ export const en = {
     goals: 'What you are saving towards, and how far along',
     notes: 'Longer thoughts and plans, linked to your records',
     planning: 'Projects as boards of cards you move from plan to done',
+    calendar: 'Money, bills, plans and events on one calendar',
     budgets: 'Monthly limits per category, and how much is left',
     settings: 'Currency, language, theme and your workbook',
     widgets: 'Home-screen widgets and quick-add shortcuts for your phone',

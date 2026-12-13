@@ -39,6 +39,9 @@ export const ROUTES = [
   /* Projects and boards. Last, and never backfilled into the phone tab bar
      (see resolveMobileNav); people can still choose it there. */
   'planning',
+  /* Everything dated, on one calendar. Last, and like Planning never
+     backfilled into the phone tab bar (see resolveMobileNav). */
+  'calendar',
 ] as const;
 
 /**

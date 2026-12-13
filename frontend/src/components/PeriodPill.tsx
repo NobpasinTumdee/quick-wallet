@@ -126,7 +126,7 @@ function monthLabel(period: string, locale: string, month: 'short' | 'long'): st
 
 /** A year stepper over twelve months, and "This month". On the shared Modal,
  *  so Back and Escape close it like every other sheet. */
-function MonthSheet({
+export function MonthSheet({
   open,
   period,
   locale,

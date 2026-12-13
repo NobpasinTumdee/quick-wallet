@@ -19706,3 +19706,117 @@ table.data.tx-table tbody tr.tx-day-row:hover {
   overflow-wrap: anywhere;
   text-align: start;
 }
+
+/* ---- Calendar: the frame ----
+   Only the grid's geometry lives here, in the main stylesheet, so the
+   loading skeleton (shown before the page's chunk and its calendar.css
+   arrive) takes exactly the room the loaded month will. Fixed row heights:
+   nothing moves when a day's money and chips land. */
+.cal {
+  --cal-row: 64px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.cal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.cal-nav {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.cal-title-text {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  /* Fits "September 2026" / "ธันวาคม 2569" beside Today and the arrows at 320px. */
+  font-size: clamp(0.875rem, 4.4vw, var(--text-lg));
+  font-weight: var(--weight-bold);
+  line-height: 1.3;
+}
+
+.cal-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  min-height: 2.6rem;
+  margin: 0;
+}
+
+.cal-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cal-month {
+  display: grid;
+  grid-template-rows: auto repeat(var(--cal-weeks, 5), var(--cal-row));
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.cal-weekdays,
+.cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.cal-weekday {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: var(--space-1) 2px;
+}
+
+.cal-cell {
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+  container-type: inline-size;
+  container-name: cal-cell;
+}
+
+.cal-cell + .cal-cell {
+  border-left: 1px solid var(--border);
+}
+
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 4px 3px;
+  overflow: hidden;
+}
+
+@media (min-width: 768px) {
+  .cal {
+    --cal-row: 108px;
+  }
+
+  .cal-day {
+    padding: 6px;
+  }
+}

@@ -1,4 +1,5 @@
 import {
+  CalendarDays,
   ChartNoAxesCombined,
   CreditCard,
   Database,
@@ -95,6 +96,7 @@ const SECTIONS: MenuSection[] = [
         descriptionKey: 'more.transactions',
         icon: Receipt,
       },
+      { route: 'calendar', labelKey: 'nav.calendar', descriptionKey: 'more.calendar', icon: CalendarDays },
       { route: 'cards', labelKey: 'nav.cards', descriptionKey: 'more.cards', icon: CreditCard },
     ],
   },

@@ -1,0 +1,365 @@
+/* =========================================================================
+ * Calendar (loads with the page's chunk). The grid's frame is in app.css.
+ *
+ * One variable per source. A theme tunes a source by setting `--cal-<name>`
+ * on :root; otherwise each falls back to a theme colour, so every theme,
+ * light or dark, follows. Text never sits on a source colour directly: chips
+ * are a faint tint of it under the theme's own --text, so contrast is the
+ * theme's. Colour is never alone: every chip has an icon, overdue has words.
+ * ========================================================================= */
+
+.cal {
+  --cal-c-income: var(--cal-income, var(--positive));
+  --cal-c-expense: var(--cal-expense, var(--negative));
+  --cal-c-transfer: var(--cal-transfer, var(--note-gray));
+  --cal-c-bill: var(--cal-bill, var(--note-orange));
+  --cal-c-card: var(--cal-card, var(--note-purple));
+  --cal-c-debt: var(--cal-debt, var(--note-red));
+  --cal-c-owed: var(--cal-owed, var(--note-green));
+  --cal-c-planning: var(--cal-planning, var(--note-blue));
+  --cal-c-goal: var(--cal-goal, var(--note-pink));
+  --cal-c-note: var(--cal-note, var(--note-yellow));
+  --cal-c-inbox: var(--cal-inbox, var(--note-gray));
+  --cal-c-event: var(--cal-event, var(--accent));
+  --cal-c-investment: var(--cal-investment, var(--note-blue));
+
+  /* Money as text: the theme's positive and negative pulled toward its own
+     --text, as the note colours are, so small figures stay at 4.5:1 or more
+     on the default light and dark themes. */
+  --cal-in-text: color-mix(in oklab, var(--positive) 62%, var(--text));
+  --cal-out-text: color-mix(in oklab, var(--negative) 72%, var(--text));
+}
+
+.cal-src-income { --src: var(--cal-c-income); }
+.cal-src-expense { --src: var(--cal-c-expense); }
+.cal-src-transfer { --src: var(--cal-c-transfer); }
+.cal-src-bill { --src: var(--cal-c-bill); }
+.cal-src-card { --src: var(--cal-c-card); }
+.cal-src-debt { --src: var(--cal-c-debt); }
+.cal-src-owed { --src: var(--cal-c-owed); }
+.cal-src-planning { --src: var(--cal-c-planning); }
+.cal-src-goal { --src: var(--cal-c-goal); }
+.cal-src-note { --src: var(--cal-c-note); }
+.cal-src-inbox { --src: var(--cal-c-inbox); }
+.cal-src-event { --src: var(--cal-c-event); }
+.cal-src-investment { --src: var(--cal-c-investment); }
+
+/* ---- Header ---- */
+
+.cal-step {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.cal-step:hover {
+  background: var(--surface-2);
+}
+
+.cal-today {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+.cal-title {
+  display: block;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cal-title:hover {
+  background: var(--surface-2);
+}
+
+.cal-step:focus-visible,
+.cal-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---- Month bar ---- */
+
+.cal-summary dt {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.cal-summary dd {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cal .cal-in {
+  color: var(--cal-in-text);
+}
+
+.cal .cal-out {
+  color: var(--cal-out-text);
+}
+
+/* ---- Grid ---- */
+
+.cal-weekday {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semi);
+}
+
+.cal-weekday-short {
+  display: none;
+}
+
+.cal-cell.is-outside {
+  background: var(--surface-2);
+}
+
+.cal-day {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cal-day:hover {
+  background: color-mix(in oklab, var(--accent) 6%, transparent);
+}
+
+.cal-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cal-day-num {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6em;
+  height: 1.6em;
+  padding: 0 0.3em;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semi);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.cal-cell.is-outside .cal-day-num {
+  color: var(--text-secondary);
+  font-weight: var(--weight-normal);
+}
+
+/* Today: a ring and a tint of the accent, the number in the theme's text
+   colour pulled toward the accent — legible on every theme, where white on
+   the accent itself is not (4.1:1 on default dark). */
+.cal-cell.is-today .cal-day-num {
+  background: color-mix(in oklab, var(--accent) 16%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: color-mix(in oklab, var(--accent) 45%, var(--text));
+  font-weight: var(--weight-bold);
+}
+
+.cal-day-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The money line: compact, never wrapping a figure. Narrow cells stack the
+   two figures one per line; wider ones put them side by side; the widest add
+   the net. */
+.cal-day-sk {
+  display: block;
+  width: 70%;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.cal-money {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.cal-money > span {
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.cal-net {
+  display: none;
+  color: var(--text-secondary);
+}
+
+.cal-money--transfers {
+  color: var(--text-secondary);
+}
+
+.cal-chips {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cal-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 18px;
+  padding: 0 4px;
+  border-left: 3px solid var(--src);
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--src) 16%, var(--surface));
+  color: var(--text);
+  font-size: 0.6875rem;
+  line-height: 18px;
+}
+
+.cal-chip svg {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  color: color-mix(in oklab, var(--src) 70%, var(--text));
+}
+
+.cal-chip.is-planned {
+  border: 1px dashed color-mix(in oklab, var(--src) 70%, var(--text));
+  border-left-width: 3px;
+  border-left-style: solid;
+  background: transparent;
+}
+
+.cal-chip.is-done .cal-chip-text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.cal-chip-flag {
+  flex: 0 0 auto;
+  color: color-mix(in oklab, var(--src) 55%, var(--text));
+  font-weight: var(--weight-bold);
+}
+
+.cal-chip-time {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-more {
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semi);
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.cal-dots {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: auto;
+}
+
+.cal-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--src);
+}
+
+.cal-dot-more {
+  color: var(--text-secondary);
+  font-size: 0.625rem;
+  font-weight: var(--weight-bold);
+  line-height: 6px;
+}
+
+@container cal-cell (min-width: 76px) {
+  .cal-money {
+    flex-direction: row;
+    gap: 4px;
+  }
+}
+
+@container cal-cell (min-width: 96px) {
+  .cal-chips {
+    display: flex;
+  }
+
+  .cal-dots {
+    display: none;
+  }
+
+  .cal-day-num {
+    font-size: var(--text-sm);
+  }
+}
+
+@container cal-cell (min-width: 140px) {
+  .cal-net {
+    display: inline;
+  }
+}
+
+@media (min-width: 768px) {
+  .cal-weekday-short {
+    display: inline;
+  }
+
+  .cal-weekday-narrow {
+    display: none;
+  }
+
+  .cal-weekday {
+    justify-content: flex-start;
+    padding-inline: 8px;
+  }
+}
+
+:root:is([data-motion='reduced'], [data-motion='off']) .cal * {
+  transition: none !important;
+  animation: none !important;
+}

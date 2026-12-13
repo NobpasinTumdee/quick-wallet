@@ -22,6 +22,8 @@ declare module 'i18next' {
         review: typeof import('../locales/review').reviewEn;
         /* Planning's strings load with its page (locales/planning.ts). */
         planning: typeof import('../locales/planning').planningEn;
+        /* The Calendar's strings load with its page (locales/calendar.ts). */
+        calendar: typeof import('../locales/calendar').calendarEn;
       };
     };
     /** Values are read as plain strings, never as `null`. */

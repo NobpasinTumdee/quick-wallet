@@ -1,5 +1,6 @@
 import {
   CalendarCheck,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -48,7 +49,7 @@ import { NAV_LABEL_KEYS } from '../lib/navLabels';
 import { TranslationKey } from '../locales';
 import { Route, lastNavigationAt, openReview, useHashParam, useRoute } from '../lib/router';
 import { ReviewSkeleton } from './skeleton/ReviewSkeleton';
-import { PlanningSkeleton } from './skeleton/pageSkeletons';
+import { CalendarSkeleton, PlanningSkeleton } from './skeleton/pageSkeletons';
 import { runRouteRefresher } from '../lib/routeRefresh';
 import { motionMode, setCustomizing } from '../lib/motion';
 import { cancelPageEntry, playPageEntry } from '../lib/pageEntry';
@@ -129,6 +130,7 @@ interface NavItem {
 const NAV_MAIN: NavItem[] = [
   { route: 'dashboard', labelKey: NAV_LABEL_KEYS.dashboard, icon: LayoutDashboard },
   { route: 'transactions', labelKey: NAV_LABEL_KEYS.transactions, icon: Receipt },
+  { route: 'calendar', labelKey: NAV_LABEL_KEYS.calendar, icon: CalendarDays },
   { route: 'wallets', labelKey: NAV_LABEL_KEYS.wallets, icon: Wallet },
   { route: 'goals', labelKey: NAV_LABEL_KEYS.goals, icon: PiggyBank },
   { route: 'notes', labelKey: NAV_LABEL_KEYS.notes, icon: NotebookPen },
@@ -205,6 +207,8 @@ const WidgetsPage = lazyWithRetry(() => import('../pages/WidgetsPage'));
 const MonthReviewPage = lazyWithRetry(() => import('../pages/MonthReviewPage'));
 /* Projects and boards: the page, its store, drag code and CSS are one chunk. */
 const PlanningPage = lazyWithRetry(() => import('../pages/PlanningPage'));
+/* Everything dated on one calendar: the page, its maths and CSS are one chunk. */
+const CalendarPage = lazyWithRetry(() => import('../pages/CalendarPage'));
 
 /* Lights Analytics in the sidebar, like Deep Analytics; never listed itself. */
 const REVIEW_ITEM: NavItem = {
@@ -331,6 +335,11 @@ function warmRoute(route: Route, period: string): void {
     case 'planning':
       void import('../pages/PlanningPage').catch(() => undefined);
       break;
+    case 'calendar':
+      /* The month it opens on is the pill's: the same key Home and Activity use. */
+      prefetch('/api/transactions', { period });
+      void import('../pages/CalendarPage').catch(() => undefined);
+      break;
     default:
       break;
   }
@@ -370,6 +379,18 @@ const ROUTE_DATA: Record<Route, string[]> = {
   review: ['/api/dashboard', '/api/transactions', '/api/subscriptions', '/api/goals'],
   /* Its own store (lib/planning/store.ts), refreshed through routeRefresh. */
   planning: [],
+  /* Every source it reads; Planning's store refreshes through routeRefresh. */
+  calendar: [
+    '/api/transactions',
+    '/api/subscriptions',
+    '/api/wallets',
+    '/api/debts',
+    '/api/bill-splits',
+    '/api/goals',
+    '/api/notes',
+    '/api/inbox',
+    '/api/investments',
+  ],
   notFound: [],
 };
 
@@ -905,6 +926,11 @@ export function AppShell() {
             {route === 'planning' && (
               <Suspense fallback={<PlanningSkeleton board={Boolean(planningProject)} />}>
                 <PlanningPage />
+              </Suspense>
+            )}
+            {route === 'calendar' && (
+              <Suspense fallback={<CalendarSkeleton />}>
+                <CalendarPage period={period} onPeriodChange={setPeriod} />
               </Suspense>
             )}
             {route === 'notFound' && <NotFoundPage onNavigate={go} />}

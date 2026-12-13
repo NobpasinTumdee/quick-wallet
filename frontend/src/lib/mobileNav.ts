@@ -121,7 +121,7 @@ export function resolveMobileNav(raw: unknown): MobileNavConfig {
   for (const route of ROUTES) {
     if (tabs.length >= TAB_SLOTS) break;
     /* Only ever there by choice. */
-    if (route === 'planning') continue;
+    if (route === 'planning' || route === 'calendar') continue;
     if (seen.has(route)) continue;
     seen.add(route);
     tabs.push(route);

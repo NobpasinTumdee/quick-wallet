@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import i18n from '../i18n';
 import { setRouteRefresher } from '../routeRefresh';
+import type { Route } from '../router';
 import { toast } from '../toast';
 import { useAuth } from '../../state/AuthContext';
 import { PlanningStore, type PlanningState } from './store';
@@ -65,12 +66,14 @@ export function usePlanning(): PlanningView {
  */
 export const DUE_SOON_MAX_AGE_MS = 5 * 60_000;
 
-export function usePlanningCached(maxAgeMs = DUE_SOON_MAX_AGE_MS): PlanningView {
+/* `refreshRoute`: whose topbar Refresh reloads it (Home's card, or the Calendar). */
+export function usePlanningCached(maxAgeMs = DUE_SOON_MAX_AGE_MS, refreshRoute: Route = 'dashboard', enabled = true): PlanningView {
   const { user } = useAuth();
   const store = useMemo(() => storeFor(user?.id ?? ''), [user?.id]);
   const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
 
   useEffect(() => {
+    if (!enabled) return undefined;
     const refreshIfOld = () => {
       const { loadedAt, data, errorCode } = store.getState();
       if (errorCode === 'UNKNOWN_ACTION') return;
@@ -82,13 +85,13 @@ export function usePlanningCached(maxAgeMs = DUE_SOON_MAX_AGE_MS): PlanningView 
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
-    const unregister = setRouteRefresher('dashboard', () => store.load(true));
+    const unregister = setRouteRefresher(refreshRoute, () => store.load(true));
     return () => {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
       unregister();
     };
-  }, [store, maxAgeMs]);
+  }, [store, maxAgeMs, refreshRoute, enabled]);
 
   return { ...state, store, backendMissing: state.errorCode === 'UNKNOWN_ACTION' };
 }

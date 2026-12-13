@@ -605,3 +605,59 @@ export function PlanningSkeleton({ board = false, head = true }: { board?: boole
     </SkRegion>
   );
 }
+
+/* ---- Calendar ----
+   The grid's frame is in app.css (calendar layout), so this fallback and
+   the loaded month take exactly the same room. */
+
+/** The month grid while its rows load: the real cells, blocks for the money line. */
+export function CalendarSkeletonGrid({ weeks = 5 }: { weeks?: number }) {
+  return (
+    <div className="cal-month cal-month--sk" aria-hidden="true" style={{ ['--cal-weeks' as string]: weeks }}>
+      <div className="cal-weekdays">
+        {Array.from({ length: 7 }, (_, i) => (
+          <span key={i} className="cal-weekday">
+            <Sk w="1.6em" h={10} r={4} />
+          </span>
+        ))}
+      </div>
+      {Array.from({ length: weeks }, (_, w) => (
+        <div key={w} className="cal-week">
+          {Array.from({ length: 7 }, (_, d) => (
+            <div key={d} className="cal-cell">
+              <span className="cal-day">
+                <Sk className="cal-day-num" w="1.2em" h={12} r={4} />
+                {(w * 7 + d) % 3 === 1 && <Sk w="70%" h={8} r={4} />}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The page while its chunk loads: header, month bar and the grid. */
+export function CalendarSkeleton() {
+  return (
+    <SkRegion page="calendar" className="cal">
+      <div className="cal-head">
+        <div className="cal-nav">
+          <Sk w="4.5em" h={36} r={10} />
+          <Sk w={36} h={36} r={10} />
+          <Sk w={36} h={36} r={10} />
+          <SkT className="cal-title-text" w="8em" />
+        </div>
+      </div>
+      <div className="cal-summary">
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="cal-summary-item">
+            <Sk w="3.5em" h={10} r={4} />
+            <Sk w="5em" h={14} r={4} />
+          </div>
+        ))}
+      </div>
+      <CalendarSkeletonGrid />
+    </SkRegion>
+  );
+}
