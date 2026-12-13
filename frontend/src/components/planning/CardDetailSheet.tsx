@@ -276,7 +276,7 @@ function DetailSheet({ item, data, store, onClose, onMoveTo }: CardSheetProps & 
         open
         title={status ? status.name : t('planning.editCard')}
         onClose={close}
-        width={720}
+        width={1500}
         className="plan-detail"
         footer={
           <>
