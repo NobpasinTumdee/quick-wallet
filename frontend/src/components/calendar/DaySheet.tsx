@@ -75,6 +75,7 @@ export function DaySheet({
   inbox,
   onClose,
   onStep,
+  onToggleDone,
 }: {
   /** The open day, or null when the sheet is closed. */
   dayKey: DateKey | null;
@@ -84,9 +85,12 @@ export function DaySheet({
   truncated: boolean;
   format: CellFormat;
   transactions: readonly Transaction[];
+  /** Inbox rows with any pending done / not done already applied. */
   inbox: readonly InboxItem[];
   onClose: () => void;
   onStep: (delta: number) => void;
+  /** Done / not done; the page shows it at once everywhere (see CalendarPage). */
+  onToggleDone: (event: InboxItem) => void;
 }) {
   const { t } = useTranslation();
   const money = useMoneyFormatter();
@@ -96,7 +100,7 @@ export function DaySheet({
   const [txEditor, setTxEditor] = useState<TxEditor>(null);
   const [eventEditor, setEventEditor] = useState<EventEditor>(null);
   const [deleting, setDeleting] = useState<InboxItem | null>(null);
-  /* Done / not done shows at once; the shared `action` write only reports back when the server answers. */
+
   /* The control that opened a form inside the sheet: focus goes back to it when the form closes. */
   const opener = useRef<HTMLElement | null>(null);
   const remember = () => {
@@ -109,6 +113,18 @@ export function DaySheet({
       if (lost && target?.isConnected) target.focus({ preventScroll: true });
     }, 0);
   };
+  /* Whatever closed last (a form, the delete confirm, a deleted row's opener), focus never stays lost
+     behind an open sheet: Escape and Tab only work from inside it. */
+  const innerOpen = txEditor !== null || eventEditor !== null || deleting !== null;
+  useEffect(() => {
+    if (!open || innerOpen) return undefined;
+    const timer = window.setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      document.querySelector<HTMLElement>('.cal-sheet .cal-sheet-bar button')?.focus({ preventScroll: true });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [open, innerOpen]);
+
   const closeTx = () => {
     setTxEditor(null);
     restore();
@@ -117,8 +133,6 @@ export function DaySheet({
     setEventEditor(null);
     restore();
   };
-
-  const [statusOverride, setStatusOverride] = useState<Record<string, InboxItem['status']>>({});
 
   useEffect(() => setLimit(PAGE), [dayKey]);
 
@@ -181,23 +195,10 @@ export function DaySheet({
     pending.catch(() => undefined);
   }
 
-  function toggleDone(event: InboxItem, status: InboxItem['status']) {
-    const next = status === 'resolved' ? 'pending' : 'resolved';
-    setStatusOverride((current) => ({ ...current, [event.id]: next }));
-    /* Settled either way: the row then shows the server's answer (a failure rolls back with a toast). */
-    const clear = () =>
-      setStatusOverride((current) => {
-        const { [event.id]: _done, ...rest } = current;
-        return rest;
-      });
-    inboxWrites.action(event.id, next === 'resolved' ? 'resolve' : 'reopen', {}).then(clear, clear);
-  }
-
   function confirmDelete() {
     const target = deleting;
     setDeleting(null);
     setEventEditor(null);
-    window.setTimeout(() => document.querySelector<HTMLElement>('.cal-sheet .cal-sheet-bar button')?.focus({ preventScroll: true }), 0);
     if (target) inboxWrites.remove(target.id).catch(() => undefined);
   }
 
@@ -262,8 +263,7 @@ export function DaySheet({
           <ul className="cal-sheet-list" aria-label={t('calendar.dayItems')}>
             {shown.map((entry) => {
               const event = entry.source === 'event' ? inbox.find((row) => row.id === entry.ref.id) : undefined;
-              const status = event ? (statusOverride[event.id] ?? event.status) : undefined;
-              const done = event ? status === 'resolved' : entry.done;
+              const done = event ? event.status === 'resolved' : entry.done;
               const target = destination(entry);
               const page = target ? t(NAV_LABEL_KEYS[target.route]) : '';
               return (
@@ -333,7 +333,7 @@ export function DaySheet({
                       className={cx('cal-row-check', done && 'is-checked')}
                       aria-label={done ? t('calendar.markNotDone') : t('calendar.markDone')}
                       title={done ? t('calendar.markNotDone') : t('calendar.markDone')}
-                      onClick={() => toggleDone(event, status ?? event.status)}
+                      onClick={() => onToggleDone(event)}
                     >
                       <Icon icon={Check} size="sm" />
                     </button>

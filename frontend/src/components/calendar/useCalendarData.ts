@@ -127,12 +127,15 @@ export function useCalendarData({
   on,
   today,
   neighbours,
+  inboxStatus,
 }: {
   range: DateRange;
   on: Readonly<Record<CalendarSource, boolean>>;
   today: DateKey;
   /** Month periods to warm quietly (Month view only), when not cached. */
   neighbours: readonly string[];
+  /** Done / not done waiting on the server, shown at once (id → status). */
+  inboxStatus: Readonly<Record<string, InboxItem['status']>>;
 }): CalendarData {
   const periods = useMemo(() => periodsIn(range), [range]);
   const wantCards = on.card;
@@ -192,6 +195,13 @@ export function useCalendarData({
 
   const wallets = rows<WalletBalance>(byKey(KEY.wallets));
 
+  const inboxData = byKey(KEY.inbox)?.data;
+  const inbox = useMemo(() => {
+    const list = rows<InboxItem>({ data: inboxData } as CacheEntry);
+    if (Object.keys(inboxStatus).length === 0) return list;
+    return list.map((row) => (inboxStatus[row.id] && inboxStatus[row.id] !== row.status ? { ...row, status: inboxStatus[row.id] } : row));
+  }, [inboxData, inboxStatus]);
+
   const truncated = useMemo(
     () =>
       new Set(
@@ -235,11 +245,11 @@ export function useCalendarData({
     if (on.goal) others.push(...goalItems(rows<Goal>(byKey(KEY.goals)), range));
     if (on.note) others.push(...noteItems(rows<Note>(byKey(KEY.notes)), range));
     if (on.planning) others.push(...planningItems(planning.data, range));
-    if (on.inbox || on.event) others.push(...inboxItems(rows<InboxItem>(byKey(KEY.inbox)), range));
+    if (on.inbox || on.event) others.push(...inboxItems(inbox, range));
     if (on.investment) others.push(...investmentItems(rows<Investment>(byKey(KEY.investments)), range));
     return buildDayIndex(rangeTransactions, others, range, today);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, today, rangeTransactions, planning.data, sourceKeys, sourceVersion, txVersion, wantCards, wantDebts, on]);
+  }, [range, today, rangeTransactions, planning.data, sourceKeys, sourceVersion, txVersion, wantCards, wantDebts, on, inbox]);
 
   const missing = periods.some((period) => txEntries[txKeys.indexOf(periodKey(period))]?.data === undefined);
   const error = [...txEntries, ...sourceEntries].find((entry) => entry.error)?.error ?? null;
@@ -254,7 +264,7 @@ export function useCalendarData({
     },
     transactions: rangeTransactions,
     wallets,
-    inbox: rows<InboxItem>(byKey(KEY.inbox)),
+    inbox,
     truncated,
   };
 }

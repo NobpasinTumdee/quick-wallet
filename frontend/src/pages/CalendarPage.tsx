@@ -5,25 +5,33 @@ import { useTranslation } from 'react-i18next';
 import '../components/calendar/calendar.css';
 import { DaySheet } from '../components/calendar/DaySheet';
 import { type CellFormat, MonthView } from '../components/calendar/MonthView';
+import { TimeGrid } from '../components/calendar/TimeGrid';
+import { WeekList } from '../components/calendar/WeekList';
 import { useCalendarData } from '../components/calendar/useCalendarData';
 import { Icon } from '../components/Icon';
 import { MonthSheet } from '../components/PeriodPill';
-import { Alert, Button } from '../components/ui';
+import { Alert, Button, Segmented } from '../components/ui';
+import { useExcelDB } from '../hooks/useExcelDB';
+import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { useSyncedLayout } from '../lib/layout/useSyncedLayout';
 import { cx, formatCompactAmount, todayKey } from '../lib/format';
 import {
   type DateKey,
+  type DateRange,
   type WeekStart,
   addDays,
   addMonths,
+  daysIn,
   firstOfPeriod,
+  inRange,
   isKey,
   localeWeekStart,
   monthGrid,
   periodOf,
   periodsIn,
+  weekRange,
 } from '../lib/calendar/dates';
-import { dayOf, monthSummary } from '../lib/calendar/dayIndex';
+import { dayOf, monthSummary, rangeSummary } from '../lib/calendar/dayIndex';
 import {
   CALENDAR_SYNC_FORMAT,
   type CalendarView,
@@ -36,11 +44,12 @@ import { hashParam } from '../lib/router';
 import { registerCalendarStrings } from '../locales/calendar';
 import { useAuth } from '../state/AuthContext';
 import { useMoneyFormatter, useSettings } from '../state/SettingsContext';
+import type { InboxItem } from '../types';
 
 registerCalendarStrings();
 
-/** Views built so far; anything else stored falls back to Month. */
-const READY_VIEWS: readonly CalendarView[] = ['month'];
+/** Views built so far; anything else stored falls back to Month. Year lands in step 4. */
+const READY_VIEWS: readonly CalendarView[] = ['month', 'week', 'day'];
 
 function initialView(): CalendarView {
   const fromUrl = hashParam('view');
@@ -73,6 +82,11 @@ function overlayOpen(): boolean {
   return Boolean(document.querySelector('[role="dialog"], [aria-modal="true"]'));
 }
 
+const toDate = (key: DateKey) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
 export default function CalendarPage({
   period,
   onPeriodChange,
@@ -86,13 +100,18 @@ export default function CalendarPage({
   const { user } = useAuth();
   const money = useMoneyFormatter();
   const locale = settings.locale;
+  const desktop = useMediaQuery(DESKTOP_QUERY);
 
-  const [view, setViewState] = useState<CalendarView>(initialView);
+  const [chosenView, setChosenView] = useState<CalendarView>(initialView);
+  /* Day view is a desktop view; a phone shows the week list for it. */
+  const view: CalendarView = chosenView === 'day' && !desktop ? 'week' : chosenView;
   const [anchor, setAnchor] = useState<DateKey>(() => initialAnchor(period));
   const [focusKey, setFocusKey] = useState<DateKey>(anchor);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sheetDay, setSheetDay] = useState<DateKey | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  /* Done / not done for events, shown at once in every view until the server answers. */
+  const [inboxStatus, setInboxStatus] = useState<Record<string, InboxItem['status']>>({});
 
   const { layout: prefs } = useSyncedLayout(CALENDAR_SYNC_FORMAT, user?.id);
   const weekStart: WeekStart = prefs.weekStart === 'auto' ? localeWeekStart(locale) : prefs.weekStart;
@@ -103,7 +122,14 @@ export default function CalendarPage({
   const today = todayKey();
   const shownPeriod = periodOf(anchor);
   const grid = useMemo(() => monthGrid(shownPeriod, weekStart), [shownPeriod, weekStart]);
-  const range = useMemo(() => ({ start: grid.start, end: grid.end }), [grid.start, grid.end]);
+  const week = useMemo(() => weekRange(anchor, weekStart), [anchor, weekStart]);
+
+  const range = useMemo<DateRange>(() => {
+    if (view === 'week') return week;
+    if (view === 'day') return { start: anchor, end: anchor };
+    return { start: grid.start, end: grid.end };
+  }, [view, week, anchor, grid.start, grid.end]);
+  const days = useMemo(() => (view === 'month' ? [] : daysIn(range)), [view, range]);
 
   /* Quietly warm the months either side (Month view only, when not cached). */
   const neighbours = useMemo(() => {
@@ -114,8 +140,12 @@ export default function CalendarPage({
       .filter((each) => !shown.has(each));
   }, [view, range, shownPeriod]);
 
-  const data = useCalendarData({ range, on, today, neighbours });
-  const summary = useMemo(() => monthSummary(data.index, shownPeriod, today), [data.index, shownPeriod, today]);
+  const data = useCalendarData({ range, on, today, neighbours, inboxStatus });
+  const summary = useMemo(
+    () => (view === 'month' ? monthSummary(data.index, shownPeriod, today) : rangeSummary(data.index, range, today)),
+    [view, data.index, shownPeriod, range, today],
+  );
+  const truncated = view === 'month' ? data.truncated.has(shownPeriod) : periodsIn(range).some((each) => data.truncated.has(each));
 
   useEffect(() => writeAddress(view, anchor), [view, anchor]);
 
@@ -125,32 +155,56 @@ export default function CalendarPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, shownPeriod]);
 
-  const periodTitle = useMemo(() => {
-    const [y, m] = shownPeriod.split('-').map(Number);
-    return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-  }, [shownPeriod, locale]);
+  const titleOf = useCallback(
+    (forView: CalendarView, key: DateKey) => {
+      if (forView === 'day') {
+        return toDate(key).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      }
+      if (forView === 'week') {
+        const span = weekRange(key, weekStart);
+        return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(
+          toDate(span.start),
+          toDate(span.end),
+        );
+      }
+      return toDate(firstOfPeriod(periodOf(key))).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+    },
+    [locale, weekStart],
+  );
+  const periodTitle = titleOf(view, anchor);
 
   const goTo = useCallback(
     (next: DateKey, announce = true) => {
       setAnchor(next);
       setFocusKey(next);
-      if (announce) {
-        const [y, m] = periodOf(next).split('-').map(Number);
-        setAnnouncement(t('calendar.periodChanged', { period: new Date(y, m - 1, 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' }) }));
-      }
+      if (announce) setAnnouncement(t('calendar.periodChanged', { period: titleOf(view, next) }));
     },
-    [t, locale],
+    [t, titleOf, view],
   );
 
-  const step = useCallback((delta: number) => goTo(addMonths(firstOfPeriod(shownPeriod), delta)), [goTo, shownPeriod]);
+  const step = useCallback(
+    (delta: number) => {
+      if (view === 'week') goTo(addDays(anchor, 7 * delta));
+      else if (view === 'day') goTo(addDays(anchor, delta));
+      else goTo(addMonths(firstOfPeriod(shownPeriod), delta));
+    },
+    [goTo, view, anchor, shownPeriod],
+  );
 
-  const setView = useCallback((next: CalendarView) => {
-    if (!READY_VIEWS.includes(next)) return;
-    setViewState(next);
-    writeLocalView(next);
-  }, []);
+  const setView = useCallback(
+    (next: CalendarView) => {
+      if (!READY_VIEWS.includes(next)) return;
+      if (next === 'day' && !desktop) return;
+      setChosenView(next);
+      writeLocalView(next);
+      /* The focused day carries over: Month → Week opens on the week of the day in focus. */
+      setAnchor(focusKey);
+      setAnnouncement(t('calendar.periodChanged', { period: titleOf(next, focusKey) }));
+    },
+    [desktop, focusKey, t, titleOf],
+  );
 
-  /* Page shortcuts: T today, M month (W, Y and D join as their views land). Never while typing or with a sheet open. */
+  /* Page shortcuts: T today, M month, W week, D day (desktop). Never while typing or with a sheet open. */
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -158,22 +212,21 @@ export default function CalendarPage({
       const key = event.key.toLowerCase();
       if (key === 't') goTo(today);
       else if (key === 'm') setView('month');
+      else if (key === 'w') setView('week');
+      else if (key === 'd' && desktop) setView('day');
       else return;
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [goTo, today, setView]);
+  }, [goTo, today, setView, desktop]);
 
   const format = useMemo<CellFormat>(() => {
     const long = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     return {
       compact: (value) => formatCompactAmount(money.convert(value), locale),
       full: (value) => money(value),
-      longDate: (key) => {
-        const [y, m, d] = key.split('-').map(Number);
-        return long.format(new Date(y, m - 1, d));
-      },
+      longDate: (key) => long.format(toDate(key)),
     };
   }, [money, locale]);
 
@@ -182,40 +235,74 @@ export default function CalendarPage({
     setSheetDay(key);
   }, []);
 
-  /* ‹ › inside the sheet: the grid follows, so the day's month is loaded and focus lands on it after. */
+  /* ‹ › inside the sheet: the view follows when the day leaves it, so the day is loaded and focus lands on it after. */
   const stepDay = useCallback(
     (delta: number) => {
       if (!sheetDay) return;
       const next = addDays(sheetDay, delta);
       setSheetDay(next);
-      if (periodOf(next) !== periodOf(sheetDay)) goTo(next);
+      if (!inRange(next, view === 'month' ? { start: firstOfPeriod(shownPeriod), end: grid.end } : range)) goTo(next);
       else setFocusKey(next);
     },
-    [sheetDay, goTo],
+    [sheetDay, goTo, view, shownPeriod, grid.end, range],
   );
 
   const closeDay = useCallback(() => {
     const key = sheetDay;
     setSheetDay(null);
-    /* The dialog hands focus back to the cell that opened it; after ‹ › that is another day, so move it on. */
-    if (key) window.setTimeout(() => document.querySelector<HTMLElement>(`.cal-day[data-day="${key}"]`)?.focus(), 0);
+    /* The dialog hands focus back to the day that opened it; after ‹ › that is another day, so move it on. */
+    if (key) window.setTimeout(() => document.querySelector<HTMLElement>(`.cal [data-day="${key}"]`)?.focus(), 0);
   }, [sheetDay]);
+
   const onNavigate = useCallback((key: DateKey) => goTo(key), [goTo]);
 
-  const isThisMonth = shownPeriod === periodOf(today);
+  /* Writes only (nothing fetched): done / not done from the sheet. */
+  const inboxWrites = useExcelDB<InboxItem>('inbox', undefined, { enabled: false });
+  const toggleDone = useCallback(
+    (event: InboxItem) => {
+      const next: InboxItem['status'] = event.status === 'resolved' ? 'pending' : 'resolved';
+      setInboxStatus((current) => ({ ...current, [event.id]: next }));
+      /* Settled either way: the views then show the server's answer (a failure rolls back with a toast). */
+      const clear = () =>
+        setInboxStatus((current) => {
+          const { [event.id]: _settled, ...rest } = current;
+          return rest;
+        });
+      inboxWrites.action(event.id, next === 'resolved' ? 'resolve' : 'reopen', {}).then(clear, clear);
+    },
+    [inboxWrites],
+  );
+
+  const viewOptions = useMemo(
+    () =>
+      [
+        { value: 'month' as const, label: t('calendar.viewMonth') },
+        { value: 'week' as const, label: t('calendar.viewWeek') },
+        ...(desktop ? [{ value: 'day' as const, label: t('calendar.viewDay') }] : []),
+      ] satisfies { value: CalendarView; label: string }[],
+    [t, desktop],
+  );
+
+  const showsToday = inRange(today, view === 'month' ? { start: firstOfPeriod(shownPeriod), end: grid.end } : range);
   const net = summary.totals.net;
+  const stepLabels =
+    view === 'week'
+      ? [t('calendar.previousWeek'), t('calendar.nextWeek')]
+      : view === 'day'
+        ? [t('calendar.previousDay'), t('calendar.nextDay')]
+        : [t('calendar.previousMonth'), t('calendar.nextMonth')];
 
   return (
-    <div className="cal">
+    <div className={cx('cal', `cal--${view}`)}>
       <div className="cal-head">
         <div className="cal-nav">
-          <Button variant="secondary" size="sm" className="cal-today" onClick={() => goTo(today)} disabled={isThisMonth && focusKey === today}>
+          <Button variant="secondary" size="sm" className="cal-today" onClick={() => goTo(today)} disabled={showsToday && focusKey === today}>
             {t('calendar.today')}
           </Button>
-          <button type="button" className="cal-step" aria-label={t('calendar.previousMonth')} onClick={() => step(-1)}>
+          <button type="button" className="cal-step" aria-label={stepLabels[0]} onClick={() => step(-1)}>
             <Icon icon={ChevronLeft} size="sm" />
           </button>
-          <button type="button" className="cal-step" aria-label={t('calendar.nextMonth')} onClick={() => step(1)}>
+          <button type="button" className="cal-step" aria-label={stepLabels[1]} onClick={() => step(1)}>
             <Icon icon={ChevronRight} size="sm" />
           </button>
           <h1 className="cal-title-text">
@@ -230,9 +317,15 @@ export default function CalendarPage({
             </button>
           </h1>
         </div>
+        <div className="cal-views">
+          <Segmented<CalendarView> value={view} options={viewOptions} onChange={setView} ariaLabel={t('calendar.views')} />
+        </div>
       </div>
 
-      <dl className="cal-summary" aria-label={t('calendar.monthSummary')}>
+      <dl
+        className="cal-summary"
+        aria-label={t(view === 'week' ? 'calendar.weekSummary' : view === 'day' ? 'calendar.daySummary' : 'calendar.monthSummary')}
+      >
         <div className="cal-summary-item">
           <dt>{t('calendar.monthIncome')}</dt>
           <dd className="cal-in">{data.initialLoading ? '—' : money(summary.totals.income)}</dd>
@@ -259,9 +352,7 @@ export default function CalendarPage({
         ) : null}
       </dl>
 
-      {data.truncated.has(shownPeriod) && (
-        <p className="cal-truncated">{t('calendar.truncatedMonth')}</p>
-      )}
+      {truncated && <p className="cal-truncated">{t('calendar.truncatedMonth')}</p>}
 
       {data.error && (
         <Alert tone="error" title={t('calendar.loadFailed')}>
@@ -275,7 +366,7 @@ export default function CalendarPage({
         {announcement}
       </p>
 
-      {
+      {view === 'month' ? (
         <MonthView
           period={shownPeriod}
           start={grid.start}
@@ -292,7 +383,35 @@ export default function CalendarPage({
           onNavigate={onNavigate}
           loading={data.initialLoading}
         />
-      }
+      ) : desktop ? (
+        <TimeGrid
+          days={days}
+          index={data.index}
+          on={on}
+          today={today}
+          locale={locale}
+          format={format}
+          focusKey={focusKey}
+          detailed={view === 'day'}
+          onFocusKey={setFocusKey}
+          onOpen={openDay}
+          onNavigate={onNavigate}
+          loading={data.initialLoading}
+        />
+      ) : (
+        <WeekList
+          days={days}
+          index={data.index}
+          on={on}
+          today={today}
+          format={format}
+          focusKey={focusKey}
+          onFocusKey={setFocusKey}
+          onOpen={openDay}
+          onNavigate={onNavigate}
+          loading={data.initialLoading}
+        />
+      )}
 
       <DaySheet
         dayKey={sheetDay}
@@ -304,6 +423,7 @@ export default function CalendarPage({
         inbox={data.inbox}
         onClose={closeDay}
         onStep={stepDay}
+        onToggleDone={toggleDone}
       />
 
       <MonthSheet

@@ -9,7 +9,7 @@
 
 import { type TxTotals, sumTotals } from '../txTotals';
 import type { Transaction } from '../../types';
-import { type DateKey, type DateRange, inRange, periodOf } from './dates';
+import { type DateKey, type DateRange, firstOfPeriod, inRange, lastOfPeriod } from './dates';
 import { type CalendarItem, type CalendarSource, compareItems, transactionItem } from './items';
 
 export interface DayData {
@@ -111,15 +111,16 @@ export interface MonthSummary {
 }
 
 /**
- * The month bar. `totals` is `sumTotals` over the same rows Activity shows
- * for the month, so the two can never disagree.
+ * The summary bar over any days: a month (Month view), a week or a day.
+ * `totals` is `sumTotals` over the rows the index holds for those days —
+ * for a month, the same rows Activity shows, so the two can never disagree.
  */
-export function monthSummary(index: DayIndex, period: string, today: DateKey): MonthSummary {
+export function rangeSummary(index: DayIndex, range: DateRange, today: DateKey): MonthSummary {
   const rows: Pick<Transaction, 'type' | 'amount'>[] = [];
   let billsDue = 0;
   let owed = 0;
   for (const [key, day] of index) {
-    if (periodOf(key) !== period) continue;
+    if (!inRange(key, range)) continue;
     for (const entry of day.items) {
       if (entry.ref.kind === 'transaction') {
         rows.push({ type: entry.source as Transaction['type'], amount: Math.abs(entry.amount ?? 0) });
@@ -131,6 +132,11 @@ export function monthSummary(index: DayIndex, period: string, today: DateKey): M
     }
   }
   return { totals: sumTotals(rows), billsDue: round2(billsDue), owed: round2(owed) };
+}
+
+/** The month bar: `rangeSummary` over the month's own days (not the grid's outside days). */
+export function monthSummary(index: DayIndex, period: string, today: DateKey): MonthSummary {
+  return rangeSummary(index, { start: firstOfPeriod(period), end: lastOfPeriod(period) }, today);
 }
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;

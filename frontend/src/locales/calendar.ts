@@ -111,6 +111,14 @@ export const calendarEn = {
   deleteEventTitle: 'Delete this event?',
   deleteEventBody: 'It is removed from the calendar and from the Inbox. This cannot be undone.',
   deleteEvent: 'Delete event',
+
+  // Week and Day views
+  previousWeek: 'Previous week',
+  nextWeek: 'Next week',
+  weekSummary: 'Week totals',
+  daySummary: 'Day totals',
+  weekGrid: 'Week of {{range}}',
+  dayGrid: 'Day: {{date}}',
 };
 
 export const calendarTh: Record<keyof typeof calendarEn, string> = {
@@ -217,6 +225,14 @@ export const calendarTh: Record<keyof typeof calendarEn, string> = {
   deleteEventTitle: 'ลบนัดหมายนี้?',
   deleteEventBody: 'นัดหมายจะถูกลบออกจากปฏิทินและกล่องขาเข้า และย้อนกลับไม่ได้',
   deleteEvent: 'ลบนัดหมาย',
+
+  // Week and Day views
+  previousWeek: 'สัปดาห์ก่อน',
+  nextWeek: 'สัปดาห์ถัดไป',
+  weekSummary: 'ยอดรวมสัปดาห์',
+  daySummary: 'ยอดรวมวัน',
+  weekGrid: 'สัปดาห์ {{range}}',
+  dayGrid: 'วัน: {{date}}',
 };
 
 let registered = false;

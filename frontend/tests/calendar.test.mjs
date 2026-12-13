@@ -6,7 +6,7 @@ import { test } from 'node:test';
 const dates = await import('../src/lib/calendar/dates.ts');
 const { parseEventText, formatEventText, eventCharsLeft, titleLooksTimed, EVENT_TEXT_MAX } = await import('../src/lib/calendar/eventText.ts');
 const items = await import('../src/lib/calendar/items.ts');
-const { buildDayIndex, dayOf, monthSummary, visibleSources, countSources } = await import('../src/lib/calendar/dayIndex.ts');
+const { buildDayIndex, dayOf, monthSummary, rangeSummary, visibleSources, countSources } = await import('../src/lib/calendar/dayIndex.ts');
 const prefs = await import('../src/lib/calendar/prefs.ts');
 const { sumTotals } = await import('../src/lib/txTotals.ts');
 
@@ -278,4 +278,28 @@ test('event form round trip: what is saved reads back the same', () => {
   assert.equal(eventCharsLeft(fields), EVENT_TEXT_MAX - text.length);
   const allDay = { start: null, end: null, title: 'Pay day', description: '' };
   assert.deepEqual(parseEventText(formatEventText(allDay)), allDay);
+});
+
+/* ---- step 3 ---- */
+
+test('time grid: overlapping events share lanes, chains count, no end means 30 minutes', async () => {
+  const { placeTimed, DEFAULT_MINUTES } = await import('../src/lib/calendar/timeGrid.ts');
+  const ev = (id, start, end = null) => ({ id, source: 'event', date: '2026-12-14', start, end, title: id, detail: '', amount: null, planned: false, scheduled: false, overdue: false, done: false, ref: { kind: 'inbox', id } });
+  const placed = placeTimed([ev('a', '09:00', '10:00'), ev('b', '09:30', '10:30'), ev('c', '10:15', '11:00'), ev('d', '12:00'), ev('allday', null)]);
+  const by = Object.fromEntries(placed.map((p) => [p.item.id, p]));
+  assert.equal(placed.length, 4); // the all-day item is not placed
+  assert.deepEqual([by.a.lane, by.b.lane, by.c.lane], [0, 1, 0]); // c reuses a's lane
+  assert.deepEqual([by.a.lanes, by.b.lanes, by.c.lanes], [2, 2, 2]); // one cluster through b
+  assert.deepEqual([by.d.lane, by.d.lanes, by.d.end - by.d.start], [0, 1, DEFAULT_MINUTES]);
+});
+
+test('range summary: a week sums its own days; the month summary is the month range', () => {
+  const rows = [tx('w1', '2026-12-07', 'income', 100), tx('w2', '2026-12-13', 'expense', 40), tx('out', '2026-12-14', 'expense', 5)];
+  const range = { start: '2026-11-29', end: '2027-01-02' };
+  const index = buildDayIndex(rows, [], range, '2026-12-13');
+  const week = rangeSummary(index, { start: '2026-12-07', end: '2026-12-13' }, '2026-12-13');
+  assert.deepEqual([week.totals.income, week.totals.expense, week.totals.net], [100, 40, 60]);
+  const month = monthSummary(index, '2026-12', '2026-12-13');
+  assert.deepEqual(month, rangeSummary(index, { start: '2026-12-01', end: '2026-12-31' }, '2026-12-13'));
+  assert.equal(month.totals.expense, 45);
 });

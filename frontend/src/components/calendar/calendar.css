@@ -90,6 +90,14 @@
   background: var(--surface-2);
 }
 
+/* A week across months or years ("27 Dec 2026 – 2 Jan 2027") may take two lines rather than be cut. */
+.cal--week .cal-title,
+.cal--day .cal-title {
+  line-height: 1.15;
+  text-overflow: clip;
+  white-space: normal;
+}
+
 .cal-step:focus-visible,
 .cal-title:focus-visible {
   outline: 2px solid var(--accent);
@@ -263,7 +271,8 @@
 }
 
 .cal-chip.is-done .cal-chip-text {
-  color: var(--text-muted);
+  /* Secondary, not muted: still 4.5:1 on a tinted chip; the line-through says done. */
+  color: var(--text-secondary);
   text-decoration: line-through;
 }
 
@@ -564,7 +573,8 @@
 }
 
 .cal-row.is-done .cal-row-title {
-  color: var(--text-muted);
+  /* Secondary, not muted: still 4.5:1 on a tinted chip; the line-through says done. */
+  color: var(--text-secondary);
   text-decoration: line-through;
 }
 
@@ -649,4 +659,400 @@
 .cal-event-delete {
   margin-inline-end: auto;
   color: var(--cal-out-text);
+}
+
+/* ---- View switcher ---- */
+
+.cal-views .segmented {
+  padding: 0;
+}
+
+.cal-views .segmented-item {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+}
+
+@media (max-width: 767px) {
+  .cal-views {
+    flex: 1 1 100%;
+  }
+
+  .cal-views .segmented {
+    display: flex;
+    width: 100%;
+  }
+
+  .cal-views .segmented-item {
+    flex: 1 1 0;
+  }
+}
+
+/* ---- Week and Day: the time grid (desktop) ---- */
+
+.cal-tg {
+  --tg-gutter: 52px;
+  --tg-line: color-mix(in oklab, var(--border) 80%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.cal-tg-head,
+.cal-tg-allday,
+.cal-tg-body {
+  display: grid;
+  grid-template-columns: var(--tg-gutter) repeat(var(--tg-cols), minmax(0, 1fr));
+}
+
+.cal-tg-head {
+  border-bottom: 1px solid var(--border);
+}
+
+/* The hours scroll; the rows above keep the same scrollbar room so the columns line up. */
+.cal-tg-head,
+.cal-tg-allday,
+.cal-tg-scroll {
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
+}
+
+.cal-tg-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 72px;
+  padding: var(--space-2) var(--space-1);
+  border: 0;
+  border-left: 1px solid var(--tg-line);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cal-tg-day:hover {
+  background: var(--surface-2);
+}
+
+.cal-tg-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cal-tg-weekday {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cal-tg-date {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semi);
+}
+
+.cal-tg-day.is-today .cal-tg-date {
+  background: color-mix(in oklab, var(--accent) 16%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: color-mix(in oklab, var(--accent) 45%, var(--text));
+}
+
+.cal-tg-money {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-1);
+  min-height: 1rem;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-tg-gutter {
+  min-width: 0;
+}
+
+.cal-tg-allday {
+  border-bottom: 1px solid var(--border);
+}
+
+.cal-tg-gutter-label {
+  align-self: center;
+  padding: 0 var(--space-1);
+  color: var(--text-secondary);
+  font-size: 0.625rem;
+  text-align: end;
+}
+
+.cal-tg-allday-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px;
+  border: 0;
+  border-left: 1px solid var(--tg-line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.cal-tg-allday-cell {
+  cursor: pointer;
+}
+
+.cal-tg .cal-tg-scroll {
+  max-height: max(320px, calc(100dvh - 330px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cal-tg-body {
+  position: relative;
+}
+
+.cal-tg-hours {
+  position: relative;
+}
+
+.cal-tg-hours span {
+  position: absolute;
+  right: var(--space-1);
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  font-size: 0.625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-tg-col {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--tg-line);
+  /* One line per hour, a fainter one at the half hour. */
+  background-image: linear-gradient(to bottom, var(--tg-line) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--tg-line) 45%, transparent) 1px, transparent 1px);
+  background-position: 0 0, 0 24px;
+  background-size: 100% 48px;
+}
+
+.cal-tg-col.is-today {
+  background-color: color-mix(in oklab, var(--accent) 4%, transparent);
+}
+
+.cal-tg-now {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.cal-tg-now::before {
+  position: absolute;
+  top: -4px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
+}
+
+.cal-tg-event {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 4px;
+  min-width: 0;
+  padding: 2px 4px;
+  overflow: hidden;
+  border: 0;
+  border-left: 3px solid var(--src);
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--src) 18%, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cal-tg-event:focus-visible {
+  z-index: 3;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cal-tg-event svg {
+  width: 11px;
+  height: 11px;
+  margin-top: 2px;
+  color: color-mix(in oklab, var(--src) 70%, var(--text));
+}
+
+.cal-tg-event-time {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-tg-event-title {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-semi);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-tg-event.is-short .cal-tg-event-title {
+  flex-basis: auto;
+}
+
+.cal-tg-event-desc {
+  flex: 1 1 100%;
+  color: var(--text-secondary);
+  white-space: pre-line;
+}
+
+.cal-tg-event.is-done .cal-tg-event-title {
+  /* Secondary, not muted: still 4.5:1 on a tinted chip; the line-through says done. */
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.cal-tg.is-detailed .cal-tg-event {
+  font-size: var(--text-xs);
+}
+
+/* ---- Week on a phone: the day cards ---- */
+
+.cal-wl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-wl-button {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cal-wl-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cal-wl-day.is-today .cal-wl-button {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.cal-wl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+}
+
+.cal-wl-date {
+  font-weight: var(--weight-semi);
+}
+
+.cal-wl-money {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cal-wl-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cal-wl-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-xs);
+}
+
+.cal-wl-item svg {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  color: color-mix(in oklab, var(--src) 70%, var(--text));
+}
+
+.cal-wl-time {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cal-wl-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-wl-item.is-done .cal-wl-title {
+  /* Secondary, not muted: still 4.5:1 on a tinted chip; the line-through says done. */
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.cal-wl-amount {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A week column is narrow and only events have times: the stripe and the time say enough; Day view keeps the icon. */
+.cal-tg:not(.is-detailed) .cal-tg-event svg {
+  display: none;
+}
+
+/* Short events: time and title on one line, the title ellipsed. */
+.cal-tg-event.is-short {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.cal-tg-event.is-short .cal-tg-event-time {
+  flex: 0 0 auto;
 }

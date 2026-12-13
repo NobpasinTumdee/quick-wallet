@@ -1,4 +1,5 @@
 import { KeyboardEvent, memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { cx } from '../../lib/format';
@@ -62,7 +63,6 @@ export function MonthView({
   /** Nothing cached for the month yet: the cells stay (focus and size kept) with loading blocks. */
   loading?: boolean;
 }) {
-  const { t } = useTranslation();
   const gridRef = useRef<HTMLDivElement>(null);
   const wantFocus = useRef(false);
 
@@ -155,7 +155,6 @@ export function MonthView({
               tabbable={key === focusKey}
               loading={loading}
               format={format}
-              todayLabel={t('calendar.dayAriaToday')}
               onOpen={onOpen}
               onFocusKey={onFocusKey}
             />
@@ -164,6 +163,38 @@ export function MonthView({
       ))}
     </div>
   );
+}
+
+/** The day's money as the views draw it: only the money sources that are on. */
+export function dayMoney(day: DayData | undefined, on: Readonly<Record<CalendarSource, boolean>>) {
+  const totals = day?.totals;
+  const show = Boolean(totals) && (on.income || on.expense || on.transfer);
+  const income = on.income && totals ? totals.income : 0;
+  const expense = on.expense && totals ? totals.expense : 0;
+  const transfersOnly = on.transfer && totals && !income && !expense ? totals.transfers : 0;
+  return { show, income, expense, transfersOnly };
+}
+
+/** "Sunday 13 December 2026, today, income ฿1,200, expense ฿450, 3 items" — every view's day button. */
+export function dayAriaLabel(
+  t: TFunction,
+  dayKey: DateKey,
+  day: DayData | undefined,
+  on: Readonly<Record<CalendarSource, boolean>>,
+  isToday: boolean,
+  format: CellFormat,
+): string {
+  const { income, expense } = dayMoney(day, on);
+  const itemCount = day ? visibleItems(day, on).length : 0;
+  return [
+    format.longDate(dayKey),
+    isToday ? t('calendar.dayAriaToday') : '',
+    income ? t('calendar.dayAriaIncome', { amount: format.full(income) }) : '',
+    expense ? t('calendar.dayAriaExpense', { amount: format.full(expense) }) : '',
+    itemCount ? t('calendar.dayAriaItems', { count: itemCount }) : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
 const DayCell = memo(function DayCell({
@@ -175,7 +206,6 @@ const DayCell = memo(function DayCell({
   tabbable,
   loading,
   format,
-  todayLabel,
   onOpen,
   onFocusKey,
 }: {
@@ -187,30 +217,15 @@ const DayCell = memo(function DayCell({
   tabbable: boolean;
   loading: boolean;
   format: CellFormat;
-  todayLabel: string;
   onOpen: (key: DateKey) => void;
   onFocusKey: (key: DateKey) => void;
 }) {
   const { t } = useTranslation();
   const dayNumber = Number(dayKey.slice(8));
-  const totals = day?.totals;
-  const showMoney = Boolean(totals) && (on.income || on.expense || on.transfer);
-  const income = on.income && totals ? totals.income : 0;
-  const expense = on.expense && totals ? totals.expense : 0;
-  const transfersOnly = on.transfer && totals && !income && !expense ? totals.transfers : 0;
+  const { show: showMoney, income, expense, transfersOnly } = dayMoney(day, on);
   const chips: CalendarItem[] = day ? visibleItems(day, on).filter((entry) => !MONEY_SOURCES.has(entry.source)) : [];
   const sources = day ? visibleSources(day, on) : [];
-  const itemCount = day ? visibleItems(day, on).length : 0;
-
-  const label = [
-    format.longDate(dayKey),
-    isToday ? todayLabel : '',
-    income ? t('calendar.dayAriaIncome', { amount: format.full(income) }) : '',
-    expense ? t('calendar.dayAriaExpense', { amount: format.full(expense) }) : '',
-    itemCount ? t('calendar.dayAriaItems', { count: itemCount }) : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const label = dayAriaLabel(t, dayKey, day, on, isToday, format);
 
   return (
     <div className={cx('cal-cell', !inMonth && 'is-outside', isToday && 'is-today')} role="gridcell">
@@ -269,7 +284,7 @@ const DayCell = memo(function DayCell({
   );
 });
 
-function Chip({ entry }: { entry: CalendarItem }) {
+export function Chip({ entry }: { entry: CalendarItem }) {
   const { t } = useTranslation();
   return (
     <span
